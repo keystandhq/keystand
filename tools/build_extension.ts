@@ -3,6 +3,7 @@
 //   src/extension/replay.ts   -> extension/replay.js     (one global, KR6, so its module code can't clash with
 //                                                         the other scripts' top-level names; require() in tests)
 //   src/core/captcha.ts       -> inside extension/signin.js's signInPage, between its "generated" lines (INLINE)
+//   src/core/consent_fields.ts -> the same, inside signInPage's consentRules (consent.ts's field rules)
 // `deno bundle` strips types into one ES module; this script turns its `export {…}` into plain globals plus
 // a CommonJS export, the same shape as the other extension/*.js files. `--check` fails if the committed
 // file is out of date (CI and tests use it).
@@ -87,11 +88,19 @@ export async function build(src: string, names: string[], ns: string | null = nu
 // Code an in-page function needs that can't be loaded beside it: signInPage is serialised into the page on its own, so the
 // one CAPTCHA decision (src/core/captcha.ts) is copied INTO it, between these two lines, as plain JS.
 // [source, output, the first line, the last line]
+// The sign-up rule set's field rules (src/core/consent.ts through src/core/consent_fields.ts: which question a field asks,
+// a field's hard limit, a sign-up's own submit) are copied the same way, inside an arrow function there so their names
+// stay their own. Only what those three use is bundled (no test-account tier reaches the extension).
 export const INLINE: [string, string, string, string][] = [[
   "src/core/captcha.ts",
   "extension/signin.js",
   "  // ---- generated from src/core/captcha.ts by deno task build (edit it there, not here) ----",
   "  // ---- end of generated src/core/captcha.ts ----",
+], [
+  "src/core/consent_fields.ts",
+  "extension/signin.js",
+  "  // ---- generated from src/core/consent_fields.ts by deno task build (edit src/core/consent.ts, not here) ----",
+  "  // ---- end of generated src/core/consent_fields.ts ----",
 ]];
 
 /** `cur` with the region between `first` and `last` replaced by the bundled `src` (types stripped), indented 2. */

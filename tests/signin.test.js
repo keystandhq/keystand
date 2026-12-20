@@ -1606,3 +1606,83 @@ test("real pages: an emailed link is the only way in: no provider is invented; w
   assert.strictEqual(closed.res.outcome, "stopped");
   assert.deepStrictEqual(closed.clicks, []);
 });
+
+// A sign-up's last form after the provider, with no terms box (Loops' /register, 2026-12-20: "Signing up as <email>",
+// First Name and Company, one "Sign up"; before, nothing was done and Google was pressed again and again).
+const REGISTER = "https://app.example.com/register";
+const nowall = (...fields) => ["body", ["h1", "Sign up"], ["p", "Signing up as ", ME],
+  ["form", ...fields, ["button", { id: "go", type: "submit" }, "Sign up"]],
+  ["footer", ["label", { for: "nl" }, "Send me the newsletter"], ["input", { type: "checkbox", id: "nl" }]]];
+const field = (lab, attrs = {}) => ["div", ["label", lab], ["input", { type: "text", ...attrs }]];
+
+test("post-provider sign-up form, no terms box (Loops): name from the email, company generic, one Sign up press", () => {
+  const { res, clicks, doc } = run(nowall(field("First Name", { id: "fn" }), field("Company", { id: "co" })), REGISTER, { signup: true, tried: { sso: true } });
+  assert.deepStrictEqual(res, { route: "onboarding", outcome: "clicked", filled: 2 });
+  assert.deepStrictEqual(clicks, ["go"]);
+  assert.strictEqual(doc.querySelector("#fn").value, "Agent");
+  assert.strictEqual(doc.querySelector("#co").value, "Independent");
+  assert.strictEqual(doc.querySelector("#nl").checked, false, "a newsletter box stays off");
+  // the profile email on the page is enough to know the provider answered (a run that did not press it itself)
+  const shown = run(nowall(field("First Name", { id: "fn" }), field("Company", { id: "co" })), REGISTER);
+  assert.deepStrictEqual(shown.clicks, ["go"]);
+  // role, use case, team name, last name by their attributes; a select gets a generic option
+  const more = run(nowall(["input", { type: "text", name: "lastName", id: "ln" }], ["input", { type: "text", placeholder: "Team name", id: "tn" }],
+    ["input", { type: "text", "aria-label": "Your role", id: "ro" }], ["input", { type: "text", "aria-label": "What are you building? Use case", id: "uc" }],
+    ["select", { "aria-label": "Team size", id: "ts" }, ["option", { value: "" }, "Choose"], ["option", { value: "1" }, "Just me"], ["option", { value: "2-10" }, "2-10"]]),
+  REGISTER, { signup: true, tried: { sso: true } });
+  assert.strictEqual(more.res.outcome, "clicked", JSON.stringify(more.res));
+  assert.deepStrictEqual(["ln", "tn", "ro", "uc", "ts"].map((i) => more.doc.querySelector("#" + i).value), ["User", "Independent", "Developer", "Personal project", "1"]);
+  // "By signing up you agree to the Terms": accept_terms too, recorded
+  const agree = run([...nowall(field("First Name", { id: "fn" })), ["p", "By signing up you agree to our ", ["a", { href: "/terms" }, "Terms of Service"], "."]], REGISTER, { signup: true, tried: { sso: true } });
+  assert.strictEqual(agree.res.terms, true);
+  assert.strictEqual(agree.res.termsUrl, "https://app.example.com/terms");
+  assert.deepStrictEqual(run([...nowall(field("First Name"))], REGISTER, { signup: true, tried: { sso: true }, policy: { ...ALL, accept_terms: false } }).clicks, ["go"], "no terms sentence: accept_terms not needed");
+  // sign_up off: nothing typed or pressed
+  const pol = run(nowall(field("First Name", { id: "fn" }), field("Company")), REGISTER, { signup: true, tried: { sso: true }, policy: DEFAULTS });
+  assert.deepStrictEqual(pol.res, { route: "onboarding", outcome: "stopped", reason: "policy" });
+  assert.deepStrictEqual(pol.clicks, []);
+  assert.strictEqual(pol.doc.querySelector("#fn").value, "");
+  assert.strictEqual(run(nowall(field("First Name")), REGISTER, { signup: true, tried: { sso: true, onboard: 4 } }).res.reason, "too-many-steps");
+});
+
+test("post-provider sign-up form with a password, phone, birth date, address or unknown required field: never filled", () => {
+  const bad = {
+    password: ["input", { type: "password", autocomplete: "new-password" }],
+    phone: field("Phone number", { name: "phone" }),
+    birth: field("Date of birth", { name: "dob" }),
+    dateInput: ["input", { type: "date", "aria-label": "Birthday" }],
+    address: field("Street address", { name: "street" }),
+    unknownRequired: field("Favourite colour", { required: "" }),
+    requiredChoice: ["div", ["input", { type: "radio", name: "plan", required: "" }], ["label", "Hobby plan"]],
+  };
+  for (const [k, f] of Object.entries(bad)) {
+    const { res, clicks, doc } = run(nowall(field("First Name", { id: "fn" }), field("Company", { id: "co" }), f), REGISTER, { signup: true, tried: { sso: true } });
+    assert.strictEqual(res.outcome, "stopped", k);
+    assert.deepStrictEqual(clicks, [], k);
+    assert.strictEqual(doc.querySelector("#fn").value, "", k);
+    assert.strictEqual(doc.querySelector("#co").value, "", k);
+  }
+  assert.strictEqual(run(nowall(field("First Name"), bad.birth), REGISTER, { signup: true, tried: { sso: true } }).res.reason, "signup-form");
+  assert.strictEqual(run(nowall(field("First Name"), bad.phone), REGISTER, { signup: true, tried: { sso: true } }).res.reason, "phone");
+});
+
+test("not a post-provider sign-up form: a sign-in page, an empty email box, a page before the provider", () => {
+  // a sign-in page, even right after the provider press, with name-like fields: nothing typed or pressed
+  const signin = run(["body", ["h1", "Log in to Example"], ["p", "Continuing as ", ME], ["form", field("First Name", { id: "fn" }), field("Company"), ["button", "Log in"]]],
+    "https://app.example.com/login", { signup: true, tried: { sso: true } });
+  assert.deepStrictEqual(signin.clicks, []);
+  assert.strictEqual(signin.doc.querySelector("#fn").value, "");
+  // a sign-up form that still wants the email typed: the provider has not answered; its Google button is the way
+  const before = run(["body", ["h1", "Sign up"], ["form", field("First Name", { id: "fn" }), ["input", { type: "email", id: "em" }], ["button", "Sign up"]], ["button", { id: "g" }, "Sign up with Google"]],
+    REGISTER, { signup: true });
+  assert.deepStrictEqual(before.clicks, ["g"]);
+  assert.strictEqual(before.doc.querySelector("#fn").value, "");
+  // no provider press this run and the profile's email nowhere on the page: not ours to fill
+  const cold = run(["body", ["h1", "Sign up"], ["form", field("First Name", { id: "fn" }), field("Company"), ["button", "Sign up"]]], REGISTER, { providers: [] });
+  assert.deepStrictEqual(cold.clicks, []);
+  assert.strictEqual(cold.doc.querySelector("#fn").value, "");
+  // a lone newsletter box with a fixed email and nothing to answer: not this route, never ticked
+  const news = run(["body", ["h1", "Sign up"], ["p", "Signing up as ", ME], ["form", ["label", { for: "nl" }, "Email me product news"], ["input", { type: "checkbox", id: "nl" }], ["button", "Sign up"]]], REGISTER, { signup: true, tried: { sso: true } });
+  assert.strictEqual(news.doc.querySelector("#nl").checked, false);
+  assert.notStrictEqual(news.res.route, "onboarding");
+});
