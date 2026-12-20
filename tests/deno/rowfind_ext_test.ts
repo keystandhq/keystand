@@ -40,6 +40,9 @@ const sets: RowEvidence[][] = [
   ev(["ksk7f2myapp"], ["ks_k7f2_myapp"]),
   ev(["ks-k7f2-my…"], ["xks-k7f2"], ["id key_abc123"]),
   ev(["id key_abc123-2"], ["ks-k7f2-myapp"]),
+  // 2026-12-21: the only row left is another key (another name, another site id, another mask)
+  ev(["my laptop key", "key_zzz999"]),
+  [{ index: 0, pieces: ["prod"], display: "sk-zz••••yy99" }],
 ];
 const knowns: Known[] = [
   { name: NAME },
@@ -51,6 +54,8 @@ const knowns: Known[] = [
   { name: "ks-k7f2-myapp", display: "sk-proj-••••••••" },
   { name: "ks_k7f2_myapp", siteKeyId: "key_abc123", display: "sk-ab••••cd34" },
   { display: "sk-proj-••••••••" },
+  { siteKeyId: "key_abc123" },
+  { name: NAME, position: { index: 0, count: 1 } },
   {},
 ];
 

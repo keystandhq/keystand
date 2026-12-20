@@ -24,7 +24,8 @@ longer name", "keys list did not load again", "match_none" for keys already gone
      zero-width characters are ignored;
    - the masked display;
    - the only new row since the mint;
-   - the only row on the page.
+   - the only row on the page, and only when the ledger knows no name, id or mask of ours at all (see "2026-12-21: the
+     only row left is not ours" below).
 
    When several rows share the winning tool, the row with the most tools agreeing wins (a name that is whole beats a
    longer name that merely contains ours). If they still tie, nothing is pressed and the candidates are listed for
@@ -188,6 +189,20 @@ other row's button is ever pressed).
 `tests/deno/row_identity_test.ts`: the id in a link among nine lookalikes, two rows with the id (refused), a name cut to
 its random part, a list answer with our id and rows drawn 13 s late, a list answer without ours, an empty list answer,
 no list answer, an old-format ledger row, and the create-response id's ledger pin.
+
+## 2026-12-21: the only row left is not ours
+
+Decided 2026-12-21 by the maintainer. A list that loaded with exactly one row, which shows neither our site id, nor our
+name (whole, cut, partial or its random part), nor our mask, is the user's own key: it carries another identity (a
+different name, a different site id). Ours is not there, so it is "already gone" (step 5: recorded as revoked with "not
+found on the site, assumed already deleted", stores by the marker-and-id rule), never deleted by position. Before this,
+`only-row` (or `new-row` with one row then and now) picked it as a low-probability match, and `--sure` or a
+`revoke_approval` of `trusted_own`/`trusted` deleted it. The position tools now point at the one row only when the
+ledger row has no name, no site id (6+ characters) and no mask at all; that still asks once. A mask match on the one
+row still picks it and asks (the mask agrees, never decides alone). Lists of two or more rows are unchanged. The core
+(`decide` in `src/core/rowfind.ts`, `IDENTITY`, `hasEvidence`) and the extension's copy (`extension/engine.js`,
+`ks-rowfind` markers) agree. Tests: `tests/deno/rowfind_clear_test.ts` ("only row"), `tests/deno/rowfind_ext_test.ts`
+(parity vectors), `tests/revoke_simple_ext.test.js` (nothing pressed on a real page, not even with `sure`).
 
 ## 2026-12-20: the mask only agrees
 

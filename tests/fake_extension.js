@@ -15,7 +15,7 @@ const vm = require("node:vm");
 const mock = require("./mockdash.js");
 
 const [port, variantFile, answer = "approve"] = process.argv.slice(2);
-const store = { consent: { version: "automation-2" } }, session = {}; // the person agreed to automation on welcome.html
+const store = { consent: { version: "automation-4" } }, session = {}; // the person agreed to automation on welcome.html
 let listener = null;
 const tab = { id: 7, windowId: 1, url: "about:blank", title: "", status: "complete" };
 const variant = () => {

@@ -15,7 +15,14 @@ import { ConfigError } from "../core/config.ts";
 import { ledgerFor } from "../core/db.ts";
 import { ENGINE_NEXT as ENGINE } from "../helper/server.ts";
 import { closeFlow, flowFor } from "../helper/phase4.ts";
-import { type ConsentRow, EXT_VERSIONS, readConsents, TERMINAL_PROFILE, TERMINAL_VERSIONS } from "../helper/consent.ts";
+import {
+  type ConsentRow,
+  EXT_VERSIONS,
+  extRenewProfiles,
+  readConsents,
+  TERMINAL_PROFILE,
+  TERMINAL_VERSIONS,
+} from "../helper/consent.ts";
 import { call, type Ctx, getBrowser, HelperDown, switchLine } from "./next.ts";
 import * as screens from "./screens.ts";
 import { wrap } from "./ui.ts";
@@ -423,6 +430,21 @@ export async function forThisBrowser(home: string, lines: Line[], extPaired = 0)
 export function consentLine(rows: ConsentRow[], pwPaired: boolean): Line {
   const term = rows.filter((r) => r.profile === TERMINAL_PROFILE && TERMINAL_VERSIONS.includes(r.version)).at(-1);
   const ext = rows.filter((r) => r.profile !== TERMINAL_PROFILE && EXT_VERSIONS.includes(r.version));
+  // the Keystand extension agreed only to an older text (before automation-4, 2026-12-21): it does nothing until the
+  // person agrees again on its setup page, so this comes first (unless only the Playwright way is used)
+  const renew = extRenewProfiles(rows);
+  if (renew.length && !pwPaired) {
+    return [
+      "warn",
+      `Consent needs renewing on the Keystand extension's page (${renew.join(", ")}): its agreement changed ` +
+      "(it now says Keystand reads a sign-in code or link from Gmail)",
+      "click the Keystand icon in Chrome, Open setup, Allow automation",
+      [
+        "Keystand's agreement changed: agree again in Chrome",
+        "click the Keystand icon, Open setup, Allow automation",
+      ],
+    ];
+  }
   const also = ext.length
     ? `; also on the Keystand extension's page in ${[...new Set(ext.map((r) => r.profile))].join(", ")}`
     : "";

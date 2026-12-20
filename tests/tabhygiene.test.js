@@ -10,7 +10,7 @@ const vm = require("node:vm");
 const MIN = 60e3;
 
 function load(tabsInit) {
-  const store = { consent: { version: "automation-2" } };
+  const store = { consent: { version: "automation-4" } };
   const tabs = new Map(
     tabsInit.map((
       t,
@@ -251,7 +251,7 @@ test("browser start wipes the tab bookkeeping (ids restart with the browser)", a
     "workAt:s": 1,
     "workAt:": 1,
     tabLedger: { 80: { at: 1 } },
-    consent: { version: "automation-2" },
+    consent: { version: "automation-4" },
   });
   await b.fn("forgetTabState")();
   assert.deepStrictEqual(Object.keys(b.store), ["consent"]);

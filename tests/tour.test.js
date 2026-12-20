@@ -90,7 +90,7 @@ function page(status) {
   return { els, ctx, sent, listeners, played: () => played, blobs };
 }
 const settle = () => new Promise((r) => setImmediate(r));
-const base = { consent: { version: "automation-2" }, nextServer: true, paired: true };
+const base = { consent: { version: "automation-4" }, nextServer: true, paired: true };
 
 test("welcome step 4: before pairing it waits; after, the two cards show; no key text anywhere", async () => {
   let p = page({ ...base, paired: false, tour: null });
@@ -143,7 +143,7 @@ test("welcome: done with audio shows Play; the click fetches the mp3 through the
 function bg(fetchImpl) {
   const fetched = [];
   const listeners = {};
-  const store = { consent: { version: "automation-2", at: "2026-12-07T10:00:00.000Z" }, nextToken: "ab".repeat(32) };
+  const store = { consent: { version: "automation-4", at: "2026-12-07T10:00:00.000Z" }, nextToken: "ab".repeat(32) };
   const ev = (name) => ({ addListener: (f) => { listeners[name] = f; } });
   const chrome = {
     storage: { local: { get: async (k) => ({ [k]: store[k] }), set: async (o) => Object.assign(store, o), remove: async () => {} } },

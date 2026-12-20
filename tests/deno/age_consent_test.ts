@@ -85,11 +85,13 @@ Deno.test("keystand consent with only terminal-1 says the text changed and offer
   assertEquals(JSON.parse(j.out.join("\n")).age_confirmed, false);
 });
 
-Deno.test("extension: automation-3 sets the flag for that profile only; automation-2 does not", async () => {
+Deno.test("extension: automation-4 sets the flag for that profile only; automation-2 and -3 do not", async () => {
   const h = await home();
   await put(h, "a@example.com", "automation-2");
   assertEquals(await extensionAgeConfirmed(h, "a@example.com"), false);
-  await put(h, "b@example.com", "automation-3");
+  await put(h, "a@example.com", "automation-3");
+  assertEquals(await extensionAgeConfirmed(h, "a@example.com"), false, "an older text asks again (2026-12-21)");
+  await put(h, "b@example.com", "automation-4");
   assertEquals(await extensionAgeConfirmed(h, "a@example.com"), false);
   assertEquals(await extensionAgeConfirmed(h, "b@example.com"), true);
   assertEquals(await extensionAgeConfirmed(h, null), false);
@@ -108,6 +110,8 @@ Deno.test("job policy: age_confirmed from the matching consent only; nothing in 
   await put(h, "a@example.com", "automation-2");
   assertEquals((await jobPolicy(h, null, "a@example.com", true)).age_confirmed, false);
   await put(h, "a@example.com", "automation-3");
+  assertEquals((await jobPolicy(h, null, "a@example.com", true)).age_confirmed, false);
+  await put(h, "a@example.com", "automation-4");
   assertEquals((await jobPolicy(h, null, "a@example.com", true)).age_confirmed, true);
   assertEquals((await jobPolicy(h, null, "b@example.com", true)).age_confirmed, false, "another profile");
   assertEquals((await jobPolicy(h, null, null, false)).age_confirmed, false, "the Playwright way needs terminal-2");

@@ -12,7 +12,7 @@ const vm = require("node:vm");
 const SPEED = 1000; // sandbox clock: setTimeout(f, ms) fires after ms / SPEED
 
 function load({ fetchImpl, store: extra } = {}) {
-  const store = { consent: { version: "automation-2" }, ...(extra || {}) };
+  const store = { consent: { version: "automation-4" }, ...(extra || {}) };
   const calls = { reload: 0, detach: [], sent: [] };
   const pick = (k) => (k === null || k === undefined ? { ...store } : Array.isArray(k) ? Object.fromEntries(k.map((x) => [x, store[x]])) : { [k]: store[k] });
   const tabs = new Map();

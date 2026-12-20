@@ -10,7 +10,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const mini = require("./minidom.js");
 
-const store = { consent: { version: "automation-2" } }; // the person agreed to automation on welcome.html
+const store = { consent: { version: "automation-4" } }; // the person agreed to automation on welcome.html
 const tabs = new Map();
 let nextId = 10;
 const created = [];

@@ -460,20 +460,31 @@ Deno.test("doctor: an unpaired helper says so; a broken config and a pending led
       "You haven't allowed Keystand to use your Chrome",
       "keystand setup   (or keystand consent)",
     ]]);
-    // the extension's consent, recorded by the helper once paired (src/helper/consent.ts)
-    await Deno.writeTextFile(
-      `${t.kr}/consents.json`,
-      JSON.stringify({
-        schema: "keystand.consents/1",
-        consents: [{
-          profile: "me@example.com",
-          version: "automation-2",
-          termsVersion: "2026-12-07",
-          agreedAt: "2026-12-07T10:00:00.000Z",
-          recordedAt: "2026-12-07T10:01:00.000Z",
-        }],
-      }),
+    // the extension's consent, recorded by the helper once paired (src/helper/consent.ts). An older text (before
+    // automation-4, 2026-12-21), in a file written under the old name: read, and said to need renewing
+    const ext = (version: string, schema = "keystand.consents/1") =>
+      Deno.writeTextFile(
+        `${t.kr}/consents.json`,
+        JSON.stringify({
+          schema,
+          consents: [{
+            profile: "me@example.com",
+            version,
+            termsVersion: "2026-12-07",
+            agreedAt: "2026-12-07T10:00:00.000Z",
+            recordedAt: "2026-12-07T10:01:00.000Z",
+          }],
+        }),
+      );
+    await ext("automation-3", "keyrack.consents/1");
+    r = await tsCli(["doctor"], t.home, ROOT, { env: t.env });
+    assertEquals(r.code, 0, r.stdout + r.stderr);
+    assert(
+      r.stdout.includes("warn  Consent needs renewing on the Keystand extension's page (me@example.com)") &&
+        r.stdout.includes("Allow automation"),
+      r.stdout,
     );
+    await ext("automation-4");
     r = await tsCli(["doctor"], t.home, ROOT, { env: t.env });
     assertEquals(r.code, 0, r.stdout + r.stderr); // unpaired is a warning, not a fail
     assert(

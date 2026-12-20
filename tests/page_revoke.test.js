@@ -130,7 +130,7 @@ test("revokePage: two different keys shown (the site's key shape) is refused", a
 });
 
 // ---------------------------------------------------------------- the real revoke job (background.js handleJob)
-const store = { consent: { version: "automation-2" } };
+const store = { consent: { version: "automation-4" } };
 const tabs = new Map();
 let nextId = 10;
 const created = [];

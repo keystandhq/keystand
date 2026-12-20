@@ -156,8 +156,24 @@ export function toolsFor(rows: RowEvidence[], k: Known): Map<number, Tool[]> {
 
 const scoreOf = (tools: Tool[]) => Math.min(1, Math.round(tools.reduce((s, t) => s + WEIGHT[t], 0) * 100) / 100);
 
+/** The tools that say a row carries OUR identity: the site's id, our name (whole, cut, partial or its random part) or our
+ * mask. The position tools (`new-row`, `only-row`) say nothing about whose key a row is. */
+export const IDENTITY: Tool[] = ["id", "name-whole", "name-cut", "name-rand", "name", "mask"];
+
+/** Does the ledger know anything a row could be matched by (a name, a site id the id tool can use, a mask)? */
+export function hasEvidence(k: Known): boolean {
+  return !!norm(k.name ?? "") || String(k.siteKeyId ?? "").trim().length >= 6 || squash(k.display ?? "").length >= 5;
+}
+
 export function decide(rows: RowEvidence[], k: Known): Decision {
   const tools = toolsFor(rows, k);
+  // The only row left that is not ours (decided 2026-12-21 by the maintainer): a list that loaded with one row, which
+  // shows neither our site id, nor our name (or its random part), nor our mask, is the user's own key. Ours is not
+  // there: "none" (not found on the site, assumed already deleted), never a pick by position. Only a ledger row with no
+  // name, id or mask at all still lets the position tools point at the one row (and that asks).
+  if (rows.length === 1 && hasEvidence(k) && !tools.get(rows[0].index)!.some((x) => IDENTITY.includes(x))) {
+    return { action: "none" };
+  }
   const pick = (index: number, by: Tool): Pick => {
     const t = tools.get(index) ?? [];
     return { index, tools: t, score: scoreOf(t), by };

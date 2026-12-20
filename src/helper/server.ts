@@ -47,7 +47,7 @@ import type { LearnState, RefInfo } from "../learn/learn.ts";
 import * as p3 from "./phase3.ts";
 import * as p4 from "./phase4.ts";
 import { manualRoute } from "./manual.ts";
-import { autonomyOf, consentRow, readConsents, recordConsent, terminalConsent } from "./consent.ts";
+import { autonomyOf, consentRenewGap, consentRow, readConsents, recordConsent, terminalConsent } from "./consent.ts";
 import * as facts from "../core/facts.ts";
 import * as multi from "./multi.ts";
 import * as drive from "./drive.ts";
@@ -393,6 +393,12 @@ export class Helper {
     return { profile, was: v.state, action: "failed", hint: "no keepalive socket to the extension: restart Chrome" };
   }
 
+  /** The paired extension agreed only to an older consent text (before automation-4, 2026-12-21): say so instead of
+   * waiting for a job it will never take (consent.ts consentRenewGap). */
+  consentRenew(target: string | null) {
+    return consentRenewGap(this.o.home, this.paired.map((p) => p.profile), this.connected(), target);
+  }
+
   /** engine_error in keystand-py: refuse a job the extension that would run it is too old for (null = fine;
    * nobody connected yet: the job waits and JobBox filters by engine). */
   engineError(target: string | null, need: number): string | null {
@@ -465,6 +471,11 @@ export class Helper {
     if (blk) {
       this.log(`job ${cmd} refused: blocked (${blk.reason})`);
       return { ...blockedBody(o.site ?? args.site, blk), errorInfo: { kind: "blocked", step: null, action: cmd } };
+    }
+    const renew = await this.consentRenew(o.profile ?? null);
+    if (renew) {
+      this.log(`job ${cmd} refused: the Keystand extension's consent needs renewing (${renew.profiles.join(", ")})`);
+      return { error: renew.error, errorInfo: { kind: "consent", step: null, action: cmd }, reason: renew.reason };
     }
     const id = randomHex(16);
     // a get job's sign-in policy is recomputed for the profile that pulls it (GET /next)

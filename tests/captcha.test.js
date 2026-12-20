@@ -173,7 +173,7 @@ function makeBackground(session = {}) {
   const state = { presses: 0, gmail: 0, tree: null, afterPress: null, lateBy: 0 };
   const chrome = {
     storage: {
-      local: { get: async (k) => ({ [k]: ({ consent: { version: "automation-2" } })[k] }), set: async () => {}, remove: async () => {} },
+      local: { get: async (k) => ({ [k]: ({ consent: { version: "automation-4" } })[k] }), set: async () => {}, remove: async () => {} },
       session: { get: async (k) => ({ [k]: session[k] }), set: async (o) => { Object.assign(session, JSON.parse(JSON.stringify(o))); } },
     },
     action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },

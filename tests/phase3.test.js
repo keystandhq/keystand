@@ -10,7 +10,7 @@ const KR6 = require("../extension/replay.js");
 const mini = require("./minidom.js");
 
 function load() {
-  const store = { consent: { version: "automation-2" } }; // the person agreed to automation on welcome.html
+  const store = { consent: { version: "automation-4" } }; // the person agreed to automation on welcome.html
   let listener = null;
   const tab = { id: 7, windowId: 1, url: "https://app.mockdash.dev/keys", title: "Keys", status: "complete" };
   const chrome = {

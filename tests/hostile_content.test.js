@@ -18,7 +18,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 
 // background.js with a fake chrome; pageAnswer(funcName, arg) is what each in-page function returns
 function loadBackground(pageAnswer) {
-  const store = { consent: { version: "automation-2" }, nextTabId: 7 };
+  const store = { consent: { version: "automation-4" }, nextTabId: 7 };
   const tab = { id: 7, windowId: 1, url: "https://platform.example.com/keys", title: "Keys", status: "complete", active: true };
   const dbg = [];
   const chrome = {

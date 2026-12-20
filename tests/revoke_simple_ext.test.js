@@ -149,6 +149,16 @@ test("the finder on real pages", { timeout: 180000 }, async (t) => {
       assert.strictEqual(r.drawn, 2);
     });
 
+    await t.test("the only row left is not ours (2026-12-21): none, never pressed, not even with sure", async () => {
+      const [p, r] = await run([row("my laptop key")]);
+      assert.deepStrictEqual(p, []);
+      assert.strictEqual(r.none, true, JSON.stringify(r));
+      assert.strictEqual(r.drawn, 1);
+      const [p2, r2] = await run([row("my laptop key")], click({ sure: true, siteKeyId: "key_abc123xyz" }));
+      assert.deepStrictEqual(p2, []);
+      assert.strictEqual(r2.none, true, JSON.stringify(r2));
+    });
+
     await t.test("the site's id is the first tool", async () => {
       await page.setContent(
         `<!doctype html><table><tbody><tr data-id="key_abc123xyz"><td>production</td><td><button onclick="window.pressed.push('id')">Delete</button></td></tr><tr><td>${N}</td><td><button onclick="window.pressed.push('name')">Delete</button></td></tr></tbody></table>`,

@@ -109,3 +109,35 @@ Deno.test("still ours after a delete: the mask still counts (it only keeps a del
   assertEquals(stillOurs([row(0, ["my laptop key", MASK])], { name: NAME, display: MASK }), true);
   assertEquals([...toolsFor([row(0, ["x"], null)], { name: NAME }).values()][0], ["only-row"]);
 });
+
+// The only row left that is not ours (decided 2026-12-21 by the maintainer): a loaded list with one row that shows
+// neither our site id, nor our name or its random part, nor our mask is the user's own key. Ours is not found: assumed
+// already gone, never deleted by position (before, `only-row` picked it and `--sure` or a trusted setting deleted it).
+Deno.test("only row: a single row with another name, or another site id, is never ours", () => {
+  // another name
+  assertEquals(decide([row(0, ["my laptop key"], null)], { name: NAME }).action, "none");
+  // another site id (ours is key_abc123), with our name unknown on the page
+  assertEquals(decide([row(0, ["prod", "key_zzz999"], null)], { siteKeyId: "key_abc123" }).action, "none");
+  // another mask
+  assertEquals(decide([row(0, ["prod"], "sk-zz••••yy99")], { display: "sk-ab••••cd34" }).action, "none");
+  // the position tools say nothing about whose key it is: one row then, one row now is still not ours
+  assertEquals(decide([row(0, ["prod"], null)], { name: NAME, position: { index: 0, count: 1 } }).action, "none");
+});
+
+Deno.test("only row: our name, id or mask on the one row still picks it", () => {
+  const byName = decide([row(0, [NAME], null)], { name: NAME });
+  assert(byName.action === "pick" && byName.clear, JSON.stringify(byName));
+  const byId = decide([row(0, ["prod", "key_abc123"], null)], { name: NAME, siteKeyId: "key_abc123" });
+  assert(byId.action === "pick" && byId.pick.by === "id" && byId.clear, JSON.stringify(byId));
+  // the mask alone agrees but never decides: a pick that asks
+  const byMask = decide([row(0, ["prod"])], { name: NAME, display: MASK });
+  assert(byMask.action === "pick" && !byMask.clear, JSON.stringify(byMask));
+});
+
+Deno.test("only row: a ledger row with no name, id or mask at all still lets the only row be asked about", () => {
+  const d = decide([row(0, ["prod"], null)], {});
+  assert(d.action === "pick" && !d.clear && d.pick.by === "only-row", JSON.stringify(d));
+  // too short to be evidence (the tools ignore them too)
+  const short = decide([row(0, ["prod"], null)], { siteKeyId: "k1", display: "sk-1" });
+  assert(short.action === "pick" && short.pick.by === "only-row", JSON.stringify(short));
+});

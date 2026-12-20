@@ -50,9 +50,11 @@
           <div class="body">
             <h2>Allow automation</h2>
             <div id="ask">
+              <p class="state" id="renew" hidden>Keystand's agreement changed: it now says plainly that Keystand reads a sign-in code or link, or a site's delete confirmation, from your Gmail tab. Nothing runs until you agree again below.</p>
               <p class="lead">Keystand will sign in, sign up and read sign-up email codes on the sites you ask it for. It never reads or stores a password.</p>
               <ul class="fine">
                 <li><strong><svg class="i-row" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 4 12 7-5 1.5-2.5 5z"/><path d="m13 12.5 5 6"/></svg>What it does</strong><span>Automation includes signing in, signing up, and reading email codes to sign up.</span></li>
+                <li><strong><svg class="i-row" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.500 6.500 8.500 6.500 8.500-6.500"/></svg>Your Gmail</strong><span id="gmail-text">Reading emailed sign-in codes from Gmail is part of the automation you agree to when you set it up: to take a sign-in code or link, or the one confirmation a site emails to finish a delete Keystand pressed. Used once in the run; never stored, never sent anywhere but that site.</span></li>
                 <li><strong><svg class="i-row" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="3"/></svg>What it reads</strong><span>It reads only the pages a key you asked for needs, never a password. Keys go into your project's .env file by default, which any agent on this computer can read; <code>keystand init</code> sets up a vault instead.</span></li>
                 <li><strong><svg class="i-row" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4.500 6v5.500c0 4.500 3.200 8.200 7.500 9.500 4.300-1.300 7.500-5 7.500-9.500V6z"/><path d="m8.800 12 2.300 2.300 4.300-4.600"/></svg>What leaves your computer</strong><span>Your keys never come to us. Only anonymous usage counts from the command-line tool. Turn them off: <code>keystand settings set anonymous_telemetry off</code>.</span></li>
                 <li><strong><svg class="i-row" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.500" width="18" height="15" rx="2.500"/><path d="M3 9.500h18"/><path d="M6.500 7h.010M9.500 7h.010"/></svg>What you'll see in Chrome</strong><span>While a key run is going, Chrome shows "Keystand started debugging this browser". Keystand uses it to answer pop-up dialogs so a run never hangs.</span></li>
@@ -65,10 +67,6 @@
             </div>
             <p class="state ok" id="agreed" hidden>Agreed.</p>
             <p class="label" id="agreed-terminal" hidden></p>
-            <div id="age-add" hidden>
-              <p class="label">You are 18 or older. When a site asks during sign-up, Keystand confirms that for you. Without this, a sign-up stops for you at that question.</p>
-              <button id="age-yes" class="primary" type="button">I am 18 or older</button>
-            </div>
           </div>
         </li>
 

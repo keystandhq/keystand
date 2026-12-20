@@ -342,6 +342,7 @@ export const WHY_KINDS: Record<string, string> = {
   "native-prompt": "native-prompt",
   // get before setup: no consent yet, or consent but no Chrome paired (src/helper/phase4.ts)
   no_consent: "consent",
+  consent_renew: "consent",
   not_paired: "not-paired",
 };
 const why = (v: unknown): string | null => typeof v === "string" && Object.hasOwn(WHY_KINDS, v) ? WHY_KINDS[v] : null;

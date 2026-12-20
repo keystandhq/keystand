@@ -115,8 +115,11 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   demand by `hookSites` for the domains Keystand ran on, never Gmail/providers; `recorder.js` is injected into the learn
   tab); the only browser setting it changes is `contentSettings.popups`: one rule for the site being signed in to, set
   only with the human's `sso_popups on` for the one provider press and cleared right after (also on worker start);
-  nothing happens before the one consent to automation on the setup page (`consent.version` = `CONSENT_VERSION`; it
-  covers reading emailed codes, the CLI's `email_codes`/`magic_links` are the switches; once paired the helper records
+  nothing happens before the one consent to automation on the setup page (`consent.version` = `CONSENT_VERSION`,
+  `automation-4` since 2026-12-21: it says plainly that Keystand reads a sign-in code or link, or the one confirmation
+  a site emails to finish a delete it pressed, from the Gmail tab, used once in memory and never stored; an older
+  agreement is kept but asks again, and the helper, `doctor` and the popup say it needs renewing; it covers reading
+  emailed codes, the CLI's `email_codes`/`magic_links` are the switches; once paired the helper records
   it in `~/.keystand/consents.json`). Keep the permission table in store-listing.md matching the manifest.
 - **Recipes are declarative data; no remote code, ever.** The feed only adds data the engine interprets (`textRe` is
   data too: lint-limited, anchored).
@@ -245,7 +248,10 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   - Find: every row of the keys list is looked at with plain tools, in this order, and the first tool that points at
     exactly one row wins: (a) the site's own key id from the ledger; (b) our name anywhere in the row (text, aria-label,
     title, data attributes, glued to a badge, prefix or suffix, cut off with an ellipsis, any case, zero-width
-    characters ignored); (c) the masked display; (d) the only new row since the mint; (e) the only row on the page.
+    characters ignored); (c) the masked display; (d) the only new row since the mint; (e) the only row on the page. **The only row left that
+    is not ours (decided 2026-12-21 by the maintainer):** a loaded list whose one row shows neither our site id, nor our
+    name or its random part, nor our mask is the user's own key: ours is not found, already gone (below), never deleted
+    by position; (d) and (e) point at that row only when the ledger row has no name, id or mask at all.
     Several rows on one tool: the one with the most tools agreeing; a real tie is refused and the candidates are listed
     (`keystand match <id> --pick`).
   - **Site key id is certain (decided 2026-12-18 by the maintainer).** The site's own key id taken from the create

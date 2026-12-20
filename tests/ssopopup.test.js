@@ -24,7 +24,7 @@ function harness(o = {}) {
   const tabs = new Map();
   const run = { id: 7, windowId: 1, url: o.url || SITE_LOGIN, status: "complete" };
   tabs.set(7, run);
-  const store = { consent: { version: "automation-2" }, ...(o.stored || {}) };
+  const store = { consent: { version: "automation-4" }, ...(o.stored || {}) };
   const created = [], log = [], timers = new Map();
   let timerId = 0;
   const cs = { rules: [], gets: [], sets: [], clears: 0, fail: o.setFails === true };

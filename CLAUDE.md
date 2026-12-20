@@ -183,7 +183,10 @@ in that area.** Shortening here never loosens a rule there.
   decides. No mail in the bounded wait, or mail closed: `partial`, reason `email_confirm_pending`, stores kept, never
   retried; a later `keystand check` seeing 401 settles it.
 - A list that loaded with no row like ours means already gone: recorded as revoked ("not found on the site, assumed
-  already deleted"), then the stored copies go by the marker-and-id rule below.
+  already deleted"), then the stored copies go by the marker-and-id rule below. **The only row left that is not ours
+  (decided 2026-12-21 by the maintainer):** one row showing neither our site id, our name or random part, nor our mask
+  is the user's own key: already gone, never deleted by position (only a ledger row with no name, id or mask lets
+  "the only row" point at it, and that asks).
 - Results carry `matchedBy` (tools, score) and `confirmed` (`none`, `person`, `flag`, `setting`); `person` and `flag`
   are the user's answer, typed by them or by their own agent.
 - A key the user made (discovered) is revoked only with their consent; one used in the last 30 days (or undated) takes

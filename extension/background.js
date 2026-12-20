@@ -184,18 +184,28 @@ function onDomain(url, domains) {
 // plus the Gmail switch sees the page once more. Bump CONSENT_VERSION only when the disclosure materially changes
 // (see CLAUDE.md).
 // "automation-3" (2026-12-17) adds the statement "You are 18 or older": only with it may a sign-up's "I am 18 or over"
-// control be pressed for the person (the helper's job policy carries age_confirmed). "automation-2" stays valid for
-// everything else, so nobody is asked again; the setup page offers the added statement.
-const CONSENT_VERSION = "automation-3";
-const CONSENT_VERSIONS = ["automation-2", "automation-3"]; // every version that still counts as the consent
+// control be pressed for the person (the helper's job policy carries age_confirmed).
+// "automation-4" (2026-12-21, decided by the maintainer) says plainly that Keystand reads a sign-in code or link, or the
+// one confirmation a site emails to finish a delete it pressed, from the Gmail tab, used once in memory and never
+// stored (docs/store-listing.md). Every earlier version no longer counts: everyone agrees once more on the setup page.
+const CONSENT_VERSION = "automation-4";
+const CONSENT_VERSIONS = ["automation-4"]; // every version that still counts as the consent
 async function consented() {
   const c = await get("consent");
   if (c && CONSENT_VERSIONS.includes(c.version)) return true;
   return false;
 }
+// An agreement to an older text is kept (never deleted) but no longer counts: the setup page and the popup say it needs
+// renewing, and a job says so in its refusal.
+async function consentRenew() {
+  const c = await get("consent");
+  return !!(c && typeof c.version === "string" && !CONSENT_VERSIONS.includes(c.version));
+}
 async function needConsent() {
   if (!(await consented())) {
-    throw new RunError("needs-consent", "The Keystand extension is waiting for you to agree to automation (click the Keystand icon); nothing was done");
+    throw new RunError("needs-consent", (await consentRenew())
+      ? "Keystand's agreement changed (it now says it reads a sign-in code or link from Gmail): agree again on the Keystand setup page (click the Keystand icon); nothing was done"
+      : "The Keystand extension is waiting for you to agree to automation (click the Keystand icon); nothing was done");
   }
 }
 
@@ -463,7 +473,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       const np = await get("nextPair");
       const paired = !!(await get("nextToken"));
       const state = await paint();
-      return reply({ state, consent, recording: !!(await get("recording")), rec: await get("rec"), recipes: (await get("recipes")) || {},
+      return reply({ state, consent, consentRenew: !consent && (await consentRenew()), recording: !!(await get("recording")), rec: await get("rec"), recipes: (await get("recipes")) || {},
         nextServer: look.next === true, paired, nextPairCode: np && !paired ? np.code : null,
         human: look.human, error: look.error, runs: look.runs, stopping: look.stop,
         autonomy: consent && paired && look.next ? await nextAutonomy() : null,

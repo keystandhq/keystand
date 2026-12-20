@@ -13,7 +13,7 @@ const U = require(path.join(EXT, "update.js"));
 const plain = (x) => JSON.parse(JSON.stringify(x));
 
 function load({ seed = {}, manifest = { version: "1.0.0" }, fetchImpl, updateCheck = { status: "no_update" } } = {}) {
-  const store = { consent: { version: "automation-2", at: "2026-12-07T10:00:00.000Z" }, ...seed };
+  const store = { consent: { version: "automation-4", at: "2026-12-07T10:00:00.000Z" }, ...seed };
   const calls = [];
   const listeners = {};
   // every listener of an event, called in order

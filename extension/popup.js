@@ -154,8 +154,12 @@ function renderNow(s) {
     say(r && r.ok ? "Stopping at the next step." : "Nothing to stop.");
   } }, s.stopping ? "Stopping…" : "Stop")) : null;
   const views = {
-    consent: () => [title("Finish setup", "Action needed"), line("Agree to automation on the setup page."),
-      h("div", { class: "row" }, h("button", { class: "primary", onclick: setupPage }, "Open setup"))],
+    consent: () => s.consentRenew
+      ? [title("Agree again", "Action needed"),
+        line("Keystand's agreement changed: it now says Keystand can read a sign-in code or link, or a site's delete confirmation, from your Gmail tab, used once and never stored. Nothing runs until you agree again on the setup page."),
+        h("div", { class: "row" }, h("button", { class: "primary", onclick: setupPage }, "Open setup"))]
+      : [title("Finish setup", "Action needed"), line("Agree to automation on the setup page."),
+        h("div", { class: "row" }, h("button", { class: "primary", onclick: setupPage }, "Open setup"))],
     setup: () => [title("Start Keystand"), line("Run this in a terminal:"), cmdRow(SERVE_CMD),
       line("Not installed yet? ", h("a", { href: "#", onclick: (e) => { e.preventDefault(); setupPage(); } }, "Open setup"))],
     pair: () => [title("Pair this browser", "Action needed"), line("Run in a terminal:"),

@@ -50,8 +50,8 @@ Deno.test("old ledger rows (no site id, old labels) behave as before", () => {
   const old: Known = { name: "keystand-demo-k7f2" };
   const d = decide(ev(["keystand-demo-k7f2 Read Only"], ["production"]), old);
   assert(d.action === "pick" && d.pick.index === 0 && d.pick.by === "name-whole", JSON.stringify(d));
-  const lone = decide(ev(["production"]), old);
-  assert(lone.action === "pick" && !lone.clear && lone.pick.by === "only-row", JSON.stringify(lone));
+  // the only row left shows none of our name: not ours (decided 2026-12-21), assumed already gone
+  assertEquals(decide(ev(["production"]), old).action, "none");
   // no random part means no name-rand tool, whatever else the row says
   assertEquals(decide(ev(["ks-k7f2"], ["z"]), old).action, "none");
 });

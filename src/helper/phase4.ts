@@ -6,6 +6,7 @@
 // [HTTP status, body]. No body ever carries a key value.
 // deno-lint-ignore-file no-explicit-any
 import {
+  consentRenewGap,
   EXT_VERSIONS,
   readConsents,
   TERMINAL_CONSENT_REQUIRED,
@@ -412,6 +413,9 @@ export function notPaired(os: string = Deno.build.os): Obj {
  * no_consent; a consent but nothing paired either way (and nothing connected) is not_paired. null: go on. */
 export async function setupGap(h: Helper, pwBrowser: boolean, isApi = false): Promise<Obj | null> {
   if (pwBrowser) return null; // the Playwright pairing exists and its consent was checked first
+  // the paired extension agreed only to an older text (before automation-4): it takes no job until renewed
+  const renew = isApi ? null : await consentRenewGap(h.o.home, h.paired.map((p) => p.profile), h.connected());
+  if (renew) return { error: renew.error, kind: renew.kind, reason: renew.reason };
   const rows = await readConsents(h.o.home);
   const consent = rows.some((r) =>
     (r.profile === TERMINAL_PROFILE && TERMINAL_VERSIONS.includes(r.version)) || EXT_VERSIONS.includes(r.version)

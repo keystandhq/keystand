@@ -49,7 +49,7 @@ function load(seed = {}) {
   vm.runInContext(fs.readFileSync(path.join(EXT, "background.js"), "utf8"), ctx, { filename: "background.js" });
   return { ctx, calls, store, registered, fetched: () => fetched };
 }
-const AGREED = { consent: { version: "automation-2", at: "2026-12-07T10:00:00.000Z", termsVersion: "2026-12-07" } };
+const AGREED = { consent: { version: "automation-4", at: "2026-12-07T10:00:00.000Z", termsVersion: "2026-12-07" } };
 const recipe = { site: "example", domains: ["example.com"], startUrl: "https://app.example.com/keys", steps: [{ action: "readKey" }] };
 
 test("manifest: Keystand at deno.json's version, no always-on content scripts, no feed host", () => {
@@ -81,14 +81,34 @@ test("before consent: no pairing or job polling, runs and Gmail refused", async 
   // automation-2 added the debugger-bar line (2026-12-12): every earlier consent asks once more
   const v1 = load({ consent: { version: "automation-1" } });
   assert.strictEqual(await vm.runInContext("consented", v1.ctx)(), false);
-  // automation-2 stays valid (no new prompt); automation-3 is the current one, with the age statement
-  for (const v of ["automation-2", "automation-3"]) {
-    const ok = load({ consent: { version: v } });
-    assert.strictEqual(await vm.runInContext("consented", ok.ctx)(), true, v);
-  }
-  assert.strictEqual(vm.runInContext("CONSENT_VERSION", load().ctx), "automation-3");
+  // automation-4 (2026-12-21) names the Gmail read: automation-2 and automation-3 ask once more (decided by the maintainer)
+  const v4 = load({ consent: { version: "automation-4" } });
+  assert.strictEqual(await vm.runInContext("consented", v4.ctx)(), true);
+  assert.strictEqual(vm.runInContext("CONSENT_VERSION", load().ctx), "automation-4");
   const split = load({ consent: { version: "disclosure-1" }, gmailConsent: { version: "gmail-1", on: true } });
   assert.strictEqual(await vm.runInContext("consented", split.ctx)(), false);
+});
+
+test("an older agreement (automation-2/3) asks again: runs and Gmail refused with a renew reason until agreed", async () => {
+  for (const v of ["automation-2", "automation-3"]) {
+    const b = load({ consent: { version: v, at: "2026-12-17T10:00:00.000Z", termsVersion: "2026-12-17" } });
+    assert.strictEqual(await vm.runInContext("consented", b.ctx)(), false, v);
+    assert.strictEqual(await vm.runInContext("consentRenew", b.ctx)(), true, v);
+    await vm.runInContext("pollNextLoop", b.ctx)();
+    await new Promise((r) => setTimeout(r, 50));
+    assert.strictEqual(b.fetched(), 0, "the helper is never contacted until renewed");
+    await assert.rejects(vm.runInContext("runRecipe", b.ctx)("example", { recipe }),
+      (e) => e.kind === "needs-consent" && /agree again/.test(e.message) && /Gmail/.test(e.message));
+    await assert.rejects(vm.runInContext("gmailFetch", b.ctx)({ from: "x@example.com", since: 10 }), (e) => e.kind === "needs-consent");
+    // the record is kept (not deleted), so the setup page and the popup can say it needs renewing
+    assert.strictEqual(b.store.consent.version, v);
+    // renewed: works
+    b.store.consent = { version: "automation-4", at: "2026-12-21T10:00:00.000Z", termsVersion: "2026-12-17" };
+    assert.strictEqual(await vm.runInContext("consented", b.ctx)(), true);
+    assert.strictEqual(await vm.runInContext("consentRenew", b.ctx)(), false);
+  }
+  // never agreed at all is not "renew"
+  assert.strictEqual(await vm.runInContext("consentRenew", load().ctx)(), false);
 });
 
 test("one consent covers emailed codes: no separate Gmail switch; without consent Gmail is never opened", async () => {
@@ -168,7 +188,7 @@ test("consent record: once paired, {version, at, termsVersion} goes to the helpe
   assert.strictEqual(await vm.runInContext("recordConsent", b.ctx)(auth), true);
   assert.strictEqual(await vm.runInContext("recordConsent", b.ctx)(auth), true);
   assert.strictEqual(seen.length, 1, "sent once");
-  assert.deepStrictEqual(seen[0], ["http://127.0.0.1:8798/consent", "POST", { version: "automation-2", at: "2026-12-07T10:00:00.000Z", termsVersion: "2026-12-07" }]);
+  assert.deepStrictEqual(seen[0], ["http://127.0.0.1:8798/consent", "POST", { version: "automation-4", at: "2026-12-07T10:00:00.000Z", termsVersion: "2026-12-07" }]);
   const none = load();
   none.ctx.fetch = b.ctx.fetch;
   assert.strictEqual(await vm.runInContext("recordConsent", none.ctx)(auth), false, "nothing to record before consent");
@@ -211,6 +231,9 @@ test("welcome.js and background.js agree on the consent version; the setup page 
   for (const s of ["Install and start Keystand", "install.sh", "Do it yourself", "Give instructions to your agent", "Allow automation", "Allow automation",
     "Automation includes signing in, signing up, and reading email codes to sign up.", "never a password",
     "You are 18 or older. When a site asks during sign-up, Keystand confirms that for you.",
+    // automation-4 (2026-12-21): the two approved sentences of docs/store-listing.md, word for word
+    "Reading emailed sign-in codes from Gmail is part of the automation you agree to when you set it up: to take a sign-in code or link, or the one confirmation a site emails to finish a delete Keystand pressed.",
+    "Used once in the run; never stored, never sent anywhere but that site.", 'id="renew"',
     "Keys go into your project's .env file by default, which any agent on this computer can read;",
     "Your keys never come to us. Only anonymous usage counts from the command-line tool.",
     "keystand settings set anonymous_telemetry off", "is set in a terminal: <code>keystand setup</code>",

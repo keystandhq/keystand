@@ -25,7 +25,7 @@ function harness(page, urls = null) {
   const w = { run, calls, gets: 0, urls };
   const chrome = {
     storage: {
-      local: { get: async () => ({ consent: { version: "automation-2" } }), set: async () => {}, remove: async () => {} },
+      local: { get: async () => ({ consent: { version: "automation-4" } }), set: async () => {}, remove: async () => {} },
       session: { get: async () => ({}), set: async () => {}, remove: async () => {} },
       onChanged: { addListener: () => {} },
     },

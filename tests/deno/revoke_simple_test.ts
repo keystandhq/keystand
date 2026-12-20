@@ -53,11 +53,14 @@ Deno.test("finder: two identical rows tie, with the candidates", () => {
   assert(d.action === "tie" && d.candidates.map((c) => c.index).join() === "0,1", JSON.stringify(d));
 });
 
-Deno.test("finder: the site's own id decides first; a mask agrees; a lone unrelated row is a low-probability match", () => {
+Deno.test("finder: the site's own id decides first; a mask agrees; a lone unrelated row is not ours", () => {
   const k: Known = { name: NAME, siteKeyId: "key_abc123", display: "sk-...wxyz" };
   const d = decide(ev(["production", "id key_abc123"], [NAME, "sk-...wxyz"]), k);
   assert(d.action === "pick" && d.pick.index === 0 && d.pick.by === "id", JSON.stringify(d));
-  const lone = decide(ev(["production"]), known);
+  // the only row left, with no id, name or mask of ours: the user's own key, ours already gone (decided 2026-12-21)
+  assertEquals(decide(ev(["production"]), known).action, "none");
+  // a ledger row with no name, id or mask at all: the only row is still a low-probability match (asks)
+  const lone = decide(ev(["production"]), {});
   assert(lone.action === "pick" && !lone.clear && lone.pick.by === "only-row", JSON.stringify(lone));
   assertEquals(decide(ev(["a-key"], ["b-key"]), known).action, "none");
 });

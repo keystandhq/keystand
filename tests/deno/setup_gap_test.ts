@@ -3,7 +3,7 @@
 import { assert, assertEquals } from "./_assert.ts";
 import { allowTestRoots, tempHome } from "./_helpers.ts";
 import { NO_CONSENT, notPaired, setupGap } from "../../src/helper/phase4.ts";
-import { recordConsent, recordTerminalConsent } from "../../src/helper/consent.ts";
+import { EXT_RENEW_TEXT, recordConsent, recordTerminalConsent } from "../../src/helper/consent.ts";
 import { PAIR_EXT_CMD, PAIR_PW_CMD } from "../../src/cli/chromes.ts";
 import type { Helper } from "../../src/helper/server.ts";
 
@@ -45,7 +45,7 @@ Deno.test("get with an extension's consent and a pairing, or the Playwright brow
   const h = await home();
   await recordConsent(h, {
     profile: "me@example.com",
-    version: "automation-3",
+    version: "automation-4",
     termsVersion: null,
     agreedAt: "2026-12-20T10:00:00.000Z",
     recordedAt: "2026-12-20T10:00:00.000Z",
@@ -56,4 +56,42 @@ Deno.test("get with an extension's consent and a pairing, or the Playwright brow
   assertEquals(await setupGap(fake(await home()), true), null, "Playwright: its own consent check runs first");
   // paired but no consent row at all (an older pairing): the pairing stands for the extension's page
   assertEquals(await setupGap(fake(await home(), 1), false), null);
+});
+
+// automation-4 (2026-12-21, decided by the maintainer): the extension's text now names the Gmail read. A paired
+// extension that agreed only to an older text takes no job until the person agrees again; `get` says so (reason
+// consent_renew) instead of waiting, and works again once the extension reports the new version.
+Deno.test("get with the paired extension's consent on an older text -> consent_renew until renewed", async () => {
+  const h = await home();
+  const row = (version: string, profile = "p0") =>
+    recordConsent(h, {
+      profile,
+      version,
+      termsVersion: "2026-12-17",
+      agreedAt: "2026-12-20T10:00:00.000Z",
+      recordedAt: "2026-12-20T10:00:00.000Z",
+    });
+  await row("automation-3");
+  const gap = await setupGap(fake(h, 1), false);
+  assertEquals(gap?.reason, "consent_renew");
+  assert(String(gap?.error).includes(EXT_RENEW_TEXT) && String(gap?.error).includes("p0"), gap?.error);
+  assert(/Gmail/.test(String(gap?.error)) && /Allow automation/.test(String(gap?.error)), gap?.error);
+  // a terminal consent doesn't renew the extension's own (it is what takes the jobs)
+  await recordTerminalConsent(h, "2026-12-17", Date.parse("2026-12-20T10:00:00Z"));
+  assertEquals((await setupGap(fake(h, 1), false))?.reason, "consent_renew");
+  // an api recipe has no browser step: nothing in the way
+  assertEquals(await setupGap(fake(h, 1), false, true), null);
+  // an unpaired profile's old row is not this computer's extension
+  const other = await home();
+  await recordConsent(other, {
+    profile: "elsewhere",
+    version: "automation-3",
+    termsVersion: null,
+    agreedAt: "2026-12-20T10:00:00.000Z",
+    recordedAt: "2026-12-20T10:00:00.000Z",
+  });
+  assertEquals(await setupGap(fake(other, 1), false), null);
+  // renewed (the extension reported automation-4): works
+  await row("automation-4");
+  assertEquals(await setupGap(fake(h, 1), false), null);
 });

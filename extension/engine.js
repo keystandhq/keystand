@@ -2411,8 +2411,15 @@ async function listKeyRows(opts) {
       return out;
     };
     const scoreOf = (tools) => Math.min(1, Math.round(tools.reduce((s, t) => s + WEIGHT[t], 0) * 100) / 100);
+    // the only row left that is not ours (2026-12-21): no id, name or mask of ours on the one row is "none", never a pick
+    const IDENTITY = ["id", "name-whole", "name-cut", "name-rand", "name", "mask"];
+    const hasEvidence = (k) =>
+      !!norm(k.name ?? "") || String(k.siteKeyId ?? "").trim().length >= 6 || squash(k.display ?? "").length >= 5;
     const decide = (rows, k) => {
       const tools = toolsFor(rows, k);
+      if (rows.length === 1 && hasEvidence(k) && !tools.get(rows[0].index).some((x) => IDENTITY.includes(x))) {
+        return { action: "none" };
+      }
       const pick = (index, by) => {
         const t = tools.get(index) ?? [];
         return { index, tools: t, score: scoreOf(t), by };

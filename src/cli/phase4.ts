@@ -360,6 +360,14 @@ export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: 
     });
     res.reason = r.reason;
   }
+  // the Keystand extension's consent is older than its current text (automation-4): agree again in Chrome first
+  if (st === 409 && r.reason === "consent_renew") {
+    res = result("needs_human", {
+      site,
+      human: human(String(r.error), "click the Keystand icon in Chrome, Open setup, Allow automation"),
+    });
+    res.reason = r.reason;
+  }
   if (st === 403 && r.approved === false) { // a new key waits for the human (mint_approval); nothing was made
     res = result("needs_human", {
       site,
