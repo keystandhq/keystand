@@ -1751,6 +1751,22 @@ export class Helper {
     }
   }
 
+  /** An API-minted Cloudflare token (or one derived from it): Cloudflare.checkEntry, with the token read from a store
+   * the entry points at (never printed; it goes only into the verify request's Authorization header). */
+  async checkCloudflare(e: Obj): Promise<[Verdict, string | null]> {
+    let fl: Awaited<ReturnType<typeof p4.flowFor>> | null = null;
+    try {
+      fl = await p4.flowFor(this.o.home, { places: this.o.places, fetchFn: this.o.fetchFn, cwd: this.checkCwd });
+      const cf = await import("./apimint/cloudflare.ts");
+      const [ok, why] = await new cf.Cloudflare(fl).checkEntry(e as any);
+      return [ok, ok === null ? (why ?? "Cloudflare's verify endpoint didn't give a clear answer") : why];
+    } catch (x) {
+      return [null, `couldn't check the Cloudflare token (${x instanceof Error ? x.name : "error"})`];
+    } finally {
+      if (fl) p4.closeFlow(fl);
+    }
+  }
+
   // ---------- check ----------
   async check(only: string | null): Promise<Obj[]> {
     const lg = ledgerFor(this.o.home); // SQLite (keystand.db), exporting ledger.json for the Python build
@@ -1767,7 +1783,9 @@ export class Helper {
         : [null];
       let ok: Verdict = null, why: string | null = null;
       if (e.apiMinted === "cloudflare") {
-        why = "Cloudflare API tokens are checked by `keystand check` (Phase 4 ports it)";
+        // the token itself asks Cloudflare's own verify endpoint (api.cloudflare.com/client/v4/user/tokens/verify, the
+        // cloudflare recipe's `check`, on its domains): the same answer `keystand check` without the helper gives
+        [ok, why] = await this.checkCloudflare(e);
       } else if (!recipe?.check) why = "the recipe has no check endpoint";
       else {
         const [key, err] = await this.readForCheck(e);
