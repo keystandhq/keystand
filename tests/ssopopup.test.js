@@ -321,3 +321,57 @@ test("trusted chooser click: the tab moved to another page between the check and
   assert.deepStrictEqual(dbg.calls, [], "the debugger was never attached");
   assert.ok(lines(log).some((l) => l.includes("chooser stopped (chooser-no-effect)")), JSON.stringify(lines(log)));
 });
+
+// ---------- a provider press that navigated only after the routine judged it had done nothing ----------
+// Segmind, extension run 2026-12-21: the site's Google press looked like no effect (sso-no-effect), then the run's own tab
+// reached Google's account chooser and sat there for 4 minutes, nothing pressed. Now the routine takes the provider page
+// up, once, under the same rules; nothing else changes. (Segmind's recipe lists accounts.google.com as a login page.)
+const SEG = { ...RECIPE, loginPatterns: ["/login", "accounts.google.com"] };
+test("the run's tab reaches the provider after an sso-no-effect stop: the chooser is pressed there, once", async () => {
+  const seen = [];
+  const w = harness({
+    page: (tab, arg, w) => {
+      seen.push(arg.where);
+      if (arg.where === "provider") { w.log.push(["chooser", tab.id]); w.run.url = "https://app.example.com/keys"; return { route: "chooser", outcome: "clicked", provider: "google" }; }
+      if (w.pressed++) return { route: "sso", outcome: "stopped", reason: "sso-no-effect" };
+      return { route: "sso", outcome: "clicked", provider: "google" };
+    },
+  });
+  const log = [];
+  let polls = 0;
+  const realGet = w.ctx.chrome.tabs.get;
+  w.ctx.chrome.tabs.get = async (id) => {
+    if (id === 7 && log.some((e) => e.reason === "sso-no-effect") && w.run.url === SITE_LOGIN && ++polls === 3) w.run.url = CHOOSER;
+    return realGet(id);
+  };
+  await w.fn("signInOrWait")(7, SEG, { policy: POLICY, signinLog: log });
+  assert.ok(log.some((e) => e.event === "signin" && e.reason === "sso-no-effect"), JSON.stringify(lines(log)));
+  assert.deepStrictEqual(w.log.filter((e) => e[0] === "chooser").map((e) => e[1]), [7], "the chooser pressed once, in the run's own tab " + JSON.stringify(lines(log)) + w.run.url);
+  assert.strictEqual(w.pressed, 2, "the site's provider button is not pressed again");
+  assert.strictEqual(w.run.url, "https://app.example.com/keys");
+});
+
+test("not taken up: a provider page after any other stop, or a provider the policy leaves out", async () => {
+  for (const [reason, pol] of [["no-route", POLICY], ["sso-no-effect", { ...POLICY, sso_providers: ["github"] }]]) {
+    const w = harness({
+      page: (tab, arg, w) => {
+        if (arg.where === "provider") { w.log.push(["chooser", tab.id]); return { route: "chooser", outcome: "clicked", provider: "google" }; }
+        if (w.pressed++) return { route: "sso", outcome: "stopped", reason };
+        return { route: "sso", outcome: "clicked", provider: "google" };
+      },
+    });
+    const log = [];
+    let polls = 0;
+    const realGet = w.ctx.chrome.tabs.get;
+    w.ctx.chrome.tabs.get = async (id) => {
+      if (id === 7 && log.some((e) => e.event === "signin" && e.outcome === "stopped")) {
+        polls++;
+        if (polls === 3) w.run.url = CHOOSER;
+        if (polls === 60) w.run.url = "https://app.example.com/keys"; // the person finished it
+      }
+      return realGet(id);
+    };
+    await w.fn("signInOrWait")(7, SEG, { policy: pol, signinLog: log });
+    assert.deepStrictEqual(w.log.filter((e) => e[0] === "chooser"), [], `${reason}: nothing pressed on the provider page ${JSON.stringify(lines(log))}`);
+  }
+});

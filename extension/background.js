@@ -704,9 +704,25 @@ async function waitForHuman(tabId, badge, done, kind, message) {
 const waitForHumanLogin = (tabId, recipe, policy = null, log = null) => {
   const tried = new Set();
   const pol = signInPolicy(policy);
+  let resumed = false;
   return waitForHuman(tabId, "LOGIN", async () => {
     if (!(await isLoginPage(tabId, recipe))) return true;
     if (!log || !(pol.sign_in || pol.sign_up) || !pol.sso_providers.length) return false;
+    // This run's own provider press, judged to have done nothing, did navigate after all, only later than the routine
+    // looked (Segmind, extension run 2026-12-21: stopped sso-no-effect, then the run's tab sat on Google's account
+    // chooser for 4 minutes with nothing pressed; the Playwright runner went on to the chooser). The provider pages it
+    // reached are the routine's, as if the navigation had been quick: once, in the run's own tab, under the same rules
+    // (only the chooser row that is exactly the profile's account, basic-identity consent; a passkey stops).
+    if (!resumed) {
+      const t = await chrome.tabs.get(tabId).catch(() => null);
+      const lastStop = [...log].reverse().find((e) => e && e.event === "signin" && e.outcome === "stopped");
+      if (t && lastStop && lastStop.reason === "sso-no-effect" && signInWhere(t.url, recipeDomains(recipe)) === "provider"
+        && signInProvider(t.url) && pol.sso_providers.includes(signInProvider(t.url))) {
+        resumed = true;
+        if (await trySignIn(tabId, recipe, policy, log)) return true;
+        return !(await isLoginPage(tabId, recipe).catch(() => true));
+      }
+    }
     const open = await providerPopupOf(tabId, recipeDomains(recipe), tried);
     if (!open) return false;
     tried.add(open.id);
