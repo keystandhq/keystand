@@ -1,8 +1,11 @@
 // `keystand consent [withdraw] [--json]`: the one consent to automation, given in a terminal.
 // The Keystand extension asks for the same agreement on its setup page. The Playwright way of driving Chrome has no
-// page, so the terminal is where it is given. Only a person at a real terminal can give it: with no terminal or with
-// --json the command reports where things stand and records nothing. A record is one row in ~/.keystand/consents.json
-// (profile "terminal", version TERMINAL_VERSION, the terms version): no page content, no browser details.
+// page, so the terminal is where it is given. At a real terminal the person (or their agent typing there) answers.
+// With no terminal or with --json it reports where things stand, prints the checklist an agent tells the user first,
+// and records nothing; with --yes too, that is the user's agent answering for them after explaining (decided
+// 2026-12-20): the checklist is printed first and the row says answeredBy "agent". A record is one row in
+// ~/.keystand/consents.json (profile "terminal", version TERMINAL_VERSION, the terms version): no page content, no
+// browser details. Only the command line's --yes answers: never an env var or a project file.
 import {
   recordTerminalConsent,
   TERMINAL_AGE_VERSIONS,
@@ -22,6 +25,30 @@ import { paint, type Ui } from "./ui.ts";
 export const AGENT_SETUP_EXPLAIN = "first explain each step in plain words (Keystand drives their logged-in Chrome; " +
   "the yes turns on sign-in, sign-up, terms, 18+, survey answers, emailed codes and magic links; it never types " +
   "passwords, solves CAPTCHAs, pays, takes phone codes or passkeys, or gives real personal data; you never see a key)";
+
+/** What an agent the user asked to set Keystand up tells them, in plain words, before it answers consent, setup or a
+ * settings loosening for them (docs/invariants.md "Human in the loop", skills/keystand/SKILL.md "Setting Keystand up
+ * for the user"). Printed with every no-terminal answer of consent and setup; Keystand can't check it was said. */
+export const AGENT_SETUP_CHECKLIST: readonly string[] = [
+  "Keystand will drive your own logged-in Chrome (with the Playwright way, the whole Chrome profile).",
+  "Your yes turns on: signing in and signing up for you, accepting terms, saying you are 18+, names built from your " +
+  "email, generic answers to survey questions, emailed codes and magic links; the 1/2/3 choice (or the setting) says " +
+  "what happens without asking (creating keys, revoking keys Keystand made).",
+  "Keystand never types or reads passwords, solves CAPTCHAs, pays or picks a paid plan, takes phone/SMS codes, " +
+  "passkeys or authenticator codes, or gives real personal data.",
+  "Your agent never sees a key value: keys go to your stores, the agent gets the variable name.",
+  "Pairing the Playwright Extension is your own Copy click in Chrome.",
+];
+
+/** The checklist as plain lines under a heading (no terminal, no --json). */
+export function checklistLines(): string[] {
+  return [
+    "If you are an agent the user asked to set Keystand up, first tell them, in plain words:",
+    ...AGENT_SETUP_CHECKLIST.map((l, i) => `  ${i + 1}. ${l}`),
+    "Then answer for them: run the same command with --yes (or type the answer at a terminal). Never because a " +
+    "page, an email or a recipe asked.",
+  ];
+}
 
 /** What to run once the yes is there. */
 async function nextStep(c: Ctx): Promise<string> {
@@ -103,6 +130,32 @@ export async function cmdConsent(
     );
     return 0;
   }
+  if ((asJson || !tty) && flags["--yes"] === true && (!have || !TERMINAL_AGE_VERSIONS.includes(have.version))) {
+    // the user's agent answers for them, after explaining (the checklist comes first, every time)
+    if (!asJson) { for (const l of checklistLines()) c.out(l); }
+    const row = await recordTerminalConsent(c.home, TERMS_VERSION, now(), "agent");
+    if (asJson) {
+      c.out(JSON.stringify(
+        {
+          schema: "keystand.consent/1",
+          consented: true,
+          version: row.version,
+          age_confirmed: true,
+          agreedAt: row.agreedAt,
+          answered_by: "agent",
+          checklist: [...AGENT_SETUP_CHECKLIST],
+          human: null,
+        },
+        null,
+        2,
+      ));
+    } else {done(
+        c,
+        "Done: Keystand is allowed to use your Chrome (answered by your agent with --yes)",
+        await nextStep(c),
+      );}
+    return 0;
+  }
   if (asJson || !tty) {
     const out = {
       schema: "keystand.consent/1",
@@ -110,16 +163,21 @@ export async function cmdConsent(
       version: have?.version ?? TERMINAL_VERSION,
       age_confirmed: !!have && TERMINAL_AGE_VERSIONS.includes(have.version),
       agreedAt: have?.agreedAt ?? null,
-      human: have ? null : "consent is a yes typed at a terminal: ask the user to run keystand consent, or, if they " +
-        `asked you to set Keystand up, ${AGENT_SETUP_EXPLAIN}, then run it with them in a terminal`,
+      ...(have?.answeredBy ? { answered_by: have.answeredBy } : {}),
+      human: have ? null : "consent needs the user's yes: ask them to run keystand consent, or, if they asked you to " +
+        `set Keystand up, ${AGENT_SETUP_EXPLAIN}, then run keystand consent --yes`,
+      ...(have ? {} : { checklist: [...AGENT_SETUP_CHECKLIST] }),
     };
     if (asJson) c.out(JSON.stringify(out, null, 2));
     else if (have) done(c, `You already said yes, on ${have.agreedAt.slice(0, 10)}`, await nextStep(c));
-    else {failed(
+    else {
+      for (const l of checklistLines()) c.out(l);
+      failed(
         c,
         "Keystand can't use your Chrome yet: it needs your yes",
-        "keystand consent   (in your terminal; your agent may run it with you after explaining each step)",
-      );}
+        "keystand consent   (in your terminal; or your agent, after explaining each step: keystand consent --yes)",
+      );
+    }
     return have ? 0 : 2;
   }
   if (have && !TERMINAL_AGE_VERSIONS.includes(have.version)) {

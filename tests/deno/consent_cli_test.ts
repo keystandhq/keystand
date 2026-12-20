@@ -1,7 +1,7 @@
 // `keystand consent` and its place in setup and in the Playwright way (src/cli/consent.ts, src/helper/consent.ts).
 import { assert, assertEquals } from "./_assert.ts";
 import * as fs from "../../src/core/fs.ts";
-import { cmdConsent, DISCLOSURE, TERMS_VERSION } from "../../src/cli/consent.ts";
+import { AGENT_SETUP_CHECKLIST, cmdConsent, DISCLOSURE, TERMS_VERSION } from "../../src/cli/consent.ts";
 import {
   readConsents,
   TERMINAL_CONSENT_REQUIRED,
@@ -81,6 +81,78 @@ Deno.test("consent: with no terminal or --json it reports and records nothing, e
       assertEquals(j.consented, false);
       assert(String(j.human).includes("keystand consent"));
     }
+  }
+});
+
+Deno.test(
+  "consent with no terminal and no --yes: prints the explain-first checklist and the exact next command, records nothing",
+  async () => {
+    const { c, home, text } = await ctx();
+    const asked: string[] = [];
+    assertEquals(await cmdConsent(c, [], {}, term(false, "yes", asked)), 2);
+    assertEquals(asked, [], "never asks");
+    assertEquals(await terminalConsent(home), null);
+    const t = text();
+    assert(t.includes("If you are an agent the user asked to set Keystand up, first tell them"), t);
+    for (const [i, l] of AGENT_SETUP_CHECKLIST.entries()) assert(t.includes(`${i + 1}. ${l}`), l);
+    assert(t.includes("keystand consent --yes"), t);
+    // --json alone: the same checklist as data, nothing recorded
+    const j0 = await ctx();
+    assertEquals(await cmdConsent(j0.c, [], { "--json": true }, term(true, "yes")), 2);
+    const j = JSON.parse(j0.out.join("\n"));
+    assertEquals([j.consented, j.checklist], [false, [...AGENT_SETUP_CHECKLIST]]);
+    assert(String(j.human).includes("keystand consent --yes"), j.human);
+    assertEquals(await terminalConsent(j0.home), null, "--json alone never answers");
+    assert(AGENT_SETUP_CHECKLIST.some((l) => l.includes("passwords")) && AGENT_SETUP_CHECKLIST.length === 5);
+  },
+);
+
+Deno.test(
+  "consent --yes with no terminal (the user's agent, after explaining; 2026-12-20): the checklist first, then the " +
+    "row, recorded as answeredBy agent (never a person or the terminal)",
+  async () => {
+    const { c, home, out } = await ctx();
+    const asked: string[] = [];
+    assertEquals(
+      await cmdConsent(c, [], { "--yes": true }, term(false, "", asked), () => Date.parse("2026-12-20T09:00:00Z")),
+      0,
+    );
+    assertEquals(asked, [], "nothing asked");
+    const row = await terminalConsent(home);
+    assertEquals([row?.profile, row?.version, row?.answeredBy], [TERMINAL_PROFILE, TERMINAL_VERSION, "agent"]);
+    const first = out.findIndex((l) => l.includes("first tell them"));
+    const doneAt = out.findIndex((l) => l.includes("answered by your agent"));
+    assert(first >= 0 && doneAt > first, out.join("\n"));
+    // again: nothing more is recorded
+    assertEquals(await cmdConsent(c, [], { "--yes": true }, term(false, "")), 0);
+    assertEquals((await readConsents(home)).length, 1);
+    // --json --yes: the answer as data, with the checklist
+    const j0 = await ctx();
+    assertEquals(await cmdConsent(j0.c, [], { "--json": true, "--yes": true }, term(false, "")), 0);
+    const j = JSON.parse(j0.out.join("\n"));
+    assertEquals([j.consented, j.answered_by, j.checklist], [true, "agent", [...AGENT_SETUP_CHECKLIST]]);
+    assertEquals((await terminalConsent(j0.home))?.answeredBy, "agent");
+  },
+);
+
+Deno.test("consent: at a real terminal --yes changes nothing (asked as today; the row has no agent mark)", async () => {
+  const { c, home } = await ctx();
+  const asked: string[] = [];
+  assertEquals(await cmdConsent(c, [], { "--yes": true }, term(true, "n", asked)), 2);
+  assertEquals(asked.length, 1, "still asked");
+  assertEquals(await terminalConsent(home), null);
+  assertEquals(await cmdConsent(c, [], { "--yes": true }, term(true, "yes")), 0);
+  assertEquals((await terminalConsent(home))?.answeredBy, undefined);
+});
+
+Deno.test("consent: an env var never supplies the yes", async () => {
+  const { c, home } = await ctx();
+  for (const k of ["KEYSTAND_YES", "KEYSTAND_CONSENT", "YES"]) Deno.env.set(k, "1");
+  try {
+    assertEquals(await cmdConsent(c, [], {}, term(false, "")), 2);
+    assertEquals(await terminalConsent(home), null);
+  } finally {
+    for (const k of ["KEYSTAND_YES", "KEYSTAND_CONSENT", "YES"]) Deno.env.delete(k);
   }
 });
 

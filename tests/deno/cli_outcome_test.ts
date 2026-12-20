@@ -198,7 +198,7 @@ Deno.test("outcome: every way pair can refuse", async () => {
   ends(r.text, /^✗ Not paired: first you need to allow/, /^Next: keystand consent$/);
   r = await pair({ tty: false });
   assertEquals(r.code, 2);
-  ends(r.text, /^✗ Not paired: pairing needs you/, /^Next: keystand pair playwright/);
+  ends(r.text, /^✗ Not paired: pairing runs at a terminal/, /^Next: keystand pair playwright/);
   r = await pair({ chromes: 2, answer: "7" });
   assertEquals(r.code, 2);
   ends(r.text, /^✗ Not paired: that wasn't one of the numbers/, /^Next: keystand pair playwright$/);

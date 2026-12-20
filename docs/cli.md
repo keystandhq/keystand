@@ -44,6 +44,10 @@ keystand get <site> [--new] [--env .env] [--var NAME] [--to env,op:vault=Work] [
                                      # (tour: keystand-tour-<4>; rotate keeps the readable part, new suffix). No two keys
                                      # on a site share a name: a taken --label is refused before anything is made.
 keystand get <site> --label NAME | --id ID   # pick a key by name (none -> mint with that name) / by id (never mints)
+keystand get <site> --yes             # with no popup to ask in (Playwright, no Keystand extension) a new key needs a yes:
+                                     # at a terminal it is asked; --yes gives it in advance (you, or your agent for you
+                                     # after asking you; decided 2026-12-20). Sent as answered_by "flag", recorded in the
+                                     # key's history as "mint approved by --yes", never as a person. Sent once.
 keystand search [words] [--json]     # which API to use: sites by what they do (text to speech, llm, email), free tier
                                      # where known, and the get command; sites Keystand can't get a key from yet say so.
                                      # No words: the categories. keystand.search/1
@@ -82,7 +86,9 @@ keystand add <site> --browser [--profile EMAIL] [--wait SEC]
 keystand label <id|prefix> NEW [--json]  # rename in the ledger (keystand.label/1); unique per site+account among live keys
 keystand perms <key_id|site> [--set p1,p2] [--add p] [--rm p] [--scope k=v] [--unscope k] [--json]
                                      # show/record a key's perms and scope (not checked with the site)
-keystand consent [withdraw] [--json]  # allow Keystand to use your Chrome (Enter for yes at a terminal; the Playwright way needs it)
+keystand consent [withdraw] [--json] [--yes]  # allow Keystand to use your Chrome (Enter for yes at a terminal; the Playwright way needs it)
+                                     # --yes with no terminal: your agent answers for you after explaining the steps
+                                     # (2026-12-20): the checklist first, the row says answeredBy "agent"
 keystand terms <site> [--full] [--json]   # what signing up for the site means agreeing to, in Keystand's own words; what
                                       # nobody watched is "not checked yet". --full: the site's recorded wording and links
 keystand pair playwright   # finds the Chromes that have the Playwright Extension (Chrome, Beta, Canary, Chromium, any running --user-data-dir); several: asks which
@@ -92,9 +98,11 @@ keystand pair playwright   # finds the Chromes that have the Playwright Extensio
 keystand pair playwright --profile Default --chrome-dir "C:\chromes\work"   # or name the Chrome: its profile folder and its user-data folder
 keystand pair playwright --profile "Profile 1"   # the token goes to the Keychain / Credential Manager / secret-tool
 keystand pair playwright --to file:PATH|doppler:project=P,config=C|keychain   # or choose where
-keystand setup [--json]               # once per machine: consent, what agents may do without asking, and
+keystand setup [--json] [--yes [--autonomy 1|2|3]]   # once per machine: consent, what agents may do without asking, and
                                      # Bash(keystand:*) in Claude Code's permissions.allow after a TTY yes
-                                     # (--json / no terminal: report + snippet, writes nothing; docs/setup.md)
+                                     # (--json / no terminal: report + snippet + checklist, writes nothing; docs/setup.md)
+                                     # --yes with no terminal: your agent answers consent and the 1/2/3 choice (default 1)
+                                     # after explaining the steps, recorded answered_by "agent"; never the Claude Code rule
 keystand tour [deepgram|weather] [--city NAME] [--profile EMAIL] [--json] [--reset]
                                      # first run: get a first key, then use it once (docs below). Deepgram says one
                                      # line (audio saved under ~/.keystand/tour, Play button on the setup page);
@@ -153,8 +161,9 @@ keystand settings set anonymous_telemetry off   # no anonymous usage events from
                                      # counts and search terms are separate (docs/telemetry.md)
 keystand telemetry show [--json]       # the exact anonymous usage event the last command sent
 keystand telemetry status [--json]     # on or off, and why (setting, project, env)
-                                     # loosening any profile's effective value: only you at a terminal, typing "yes"
-                                     # (never --json; your agent may type it for you after explaining it);
+                                     # loosening any profile's effective value: you at a terminal, typing "yes", or
+                                     # --yes with no terminal from your agent after explaining it (recorded in
+                                     # config.json answers as "agent"); --json, env vars, .keystand.json alone: never;
                                      # tightening works anywhere. Global config only;
                                      # .keystand.json may only tighten
 keystand signin [--route sso|email|autofill|auto] [--email-from SENDER] [--json]
@@ -195,6 +204,10 @@ keystand match <id> --pick [--json]    # a human at a terminal picks the row (st
 keystand revoke <id> --yes [--sure] [--json]    # revoke on the site; the row is found by the simple finder (docs/revoke-simple.md):
                                        # a clear match deletes with no question; a low-probability best row asks once ("are you sure":
                                        # a typed yes at a terminal, or --sure, from you or the agent you are driving);
+                                       # with no popup to ask in, the revoke's own yes: typed at a terminal, or (no
+                                       # terminal, or --json) the --yes on this command, recorded as "revoke approved by --yes";
+                                       # that includes a key Keystand didn't make that was used recently (the per-key yes;
+                                       # accepted by the maintainer 2026-12-20): --json without --yes shows its card first;
                                        # a tie lists the candidates for `match --pick`; a key
                                        # already gone from the site is recorded as revoked; a list that never loads, for a key
                                        # whose own `check` already says dead (invalid, two answers, made 10+ minutes after the mint),

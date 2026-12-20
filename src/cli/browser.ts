@@ -483,7 +483,7 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
     return 2;
   }
   const useStdin = !!flags["--stdin"];
-  // People only, like `keystand add`: an agent has no terminal and no token to give
+  // At a terminal only (the user's, or their agent's with them): the token is the person's Copy click in Chrome
   if (!io.term.stdinTty() && !useStdin) {
     if (missing) {
       if (asJson) say({ paired: false, installed: false, url: PW_STORE_URL }, "");
@@ -493,12 +493,19 @@ export async function cmdPairPlaywright(c: Ctx, flags: Flags, io: PwIO = realPwI
       }
       return 2;
     }
-    if (asJson) say({ paired: false, human: "pair playwright is for the human at a terminal: ask them to run it" }, "");
-    else {failed(
+    if (asJson) {
+      say({
+        paired: false,
+        human: "pair playwright runs at a terminal and the user presses Copy in Chrome: run it with them in a " +
+          "terminal, explaining that the token can control their whole Chrome",
+      }, "");
+    } else {
+      failed(
         c,
-        "Not paired: pairing needs you, typing in your own terminal (an agent can't do it)",
-        `${AGAIN}   (in your own terminal)`,
-      );}
+        "Not paired: pairing runs at a terminal, and you press Copy in Chrome (your agent may run it with you there)",
+        `${AGAIN}   (in your terminal)`,
+      );
+    }
     return 2;
   }
   // before any token is asked for: the program that will use it has to be here

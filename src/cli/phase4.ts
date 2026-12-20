@@ -304,26 +304,30 @@ export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: 
     });
   }
   r = r ?? {};
-  // mint_approval terminal: the helper made no key and asked for a person at a terminal. At a real TTY (never with
-  // --json) ask here and send the same request once more with terminal_yes (as `click --mint` does).
-  if (
-    st === 403 && r.kind === "needs-terminal" && !quiet && Deno.stdin.isTerminal() && Deno.stdout.isTerminal()
-  ) {
-    const ans = prompt(`Create a new ${site} key now? Type yes:`);
-    if ((ans ?? "").trim() === "yes") {
-      try {
-        [st, r] = await withProgress(
-          c,
-          site,
-          () => call(c.home, "POST", "/p4/get", { ...body, terminal_yes: true }, getWait.ms),
-        );
-      } catch (x) {
-        if (isTimeout(x)) return await timedOut();
-        if (!(x instanceof HelperDown)) throw x;
-        [st, r] = [503, { error: "the helper stopped answering" }];
-      }
-      r = r ?? {};
+  // mint_approval terminal (or Playwright with no extension to ask in): the helper made no key and asked for a yes.
+  // `get --yes` is that yes given in advance: the user's, or their agent's for them when the user asked for this key
+  // (decided 2026-12-20, docs/invariants.md "Human in the loop"); recorded as answered_by "flag", never as a person.
+  // Without it, at a real TTY (never with --json) ask here, as before. Either way the same request goes once more.
+  let answer: "terminal" | "flag" | null = null;
+  if (st === 403 && r.kind === "needs-terminal") {
+    if (o.yes === true) answer = "flag";
+    else if (!quiet && Deno.stdin.isTerminal() && Deno.stdout.isTerminal()) {
+      answer = (prompt(`Create a new ${site} key now? Type yes:`) ?? "").trim() === "yes" ? "terminal" : null;
     }
+  }
+  if (answer) {
+    try {
+      [st, r] = await withProgress(
+        c,
+        site,
+        () => call(c.home, "POST", "/p4/get", { ...body, terminal_yes: true, answered_by: answer }, getWait.ms),
+      );
+    } catch (x) {
+      if (isTimeout(x)) return await timedOut();
+      if (!(x instanceof HelperDown)) throw x;
+      [st, r] = [503, { error: "the helper stopped answering" }];
+    }
+    r = r ?? {};
   }
   noteTrace(r);
   // a run that stopped for the person (sign in, finish by hand) answers 200 with its errorInfo beside the result
@@ -349,10 +353,11 @@ export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: 
       site,
       human: human(
         r.kind === "needs-terminal"
-          ? `A new key needs your yes: run \`keystand get ${site}\` yourself at a terminal and type yes`
+          ? `A new ${site} key needs a yes: ask the user, then run \`keystand get ${site} --yes\` (or they run ` +
+            `\`keystand get ${site}\` at a terminal and type yes)`
           : `Approve the new ${site} key in the Keystand popup (Chrome toolbar) when asked, then run the same ` +
             `command again (or let agents make keys: keystand settings set mint_approval trusted)`,
-        `keystand get ${site}`,
+        r.kind === "needs-terminal" ? `keystand get ${site} --yes` : `keystand get ${site}`,
       ),
     });
     res.error = String(r.error ?? st);
@@ -455,6 +460,8 @@ export async function cmdGet(c: Ctx, pos: string[], f: Flags, m: Multi): Promise
       keyId: kid,
       profile: profile(f),
       account: str(f, "--account"),
+      // the yes for a new key when there is no popup to ask in: given for the user (docs/invariants.md)
+      ...(f["--yes"] ? { yes: true } : {}),
     }, asJson);
     if (!asJson) await envNoticeOnce(c.home, res, fl.cfg.recovery());
     return emitGet(c, withByHand(res, site), asJson);
@@ -644,13 +651,18 @@ export async function cmdRevoke(
   }
   if (!f["--yes"]) {
     if (asJson) {
+      // a key Keystand didn't make: the card (name, the site's mask, last used, "apps will stop working") is what the
+      // user says yes to for this one key, so the agent asking for them gets it word for word
+      const card = isFoundKey(e) ? foundKeyCard(e) : null;
       return out("needs_human", {
         entry: e,
         reason: "needs_confirmation",
         error: "revoking can't be undone; it needs --yes",
         human: human(
-          `Ask the user whether to revoke ${name} (${e.hint || "no hint"}); ` +
-            "it can't be undone and anything still using it will break",
+          card
+            ? `Ask the user whether to revoke this key Keystand didn't make: ${card.title}. ${card.detail}`
+            : `Ask the user whether to revoke ${name} (${e.hint || "no hint"}); ` +
+              "it can't be undone and anything still using it will break",
           `keystand revoke ${e.id} --yes --json`,
         ),
       });
@@ -724,15 +736,33 @@ export async function cmdRevoke(
     });
   }
   r = r && typeof r === "object" ? r : {};
-  // no extension to show a popup in (Playwright): ask here, at a real terminal only, and send it once more
-  if (st === 200 && r.reason === "needs-terminal" && !asJson && Deno.stdin.isTerminal() && Deno.stdout.isTerminal()) {
-    const ans = prompt(`Revoke ${name}? Anything still using it will stop working. Type yes:`);
-    if ((ans ?? "").trim() === "yes") {
+  // no extension to show a popup in (Playwright): the approval's yes. At a real terminal (no --json) it is asked here,
+  // as before. With no terminal or with --json, the --yes this command already carries is that yes: the user's own
+  // agent answers for them (decided 2026-12-20, docs/invariants.md "Human in the loop"), recorded as answered_by
+  // "flag", never as a person. Either way the same request goes once more, never more.
+  if (st === 200 && r.reason === "needs-terminal") {
+    const atTty = !asJson && Deno.stdin.isTerminal() && Deno.stdout.isTerminal();
+    const answer = atTty
+      ? ((prompt(`Revoke ${name}? Anything still using it will stop working. Type yes:`) ?? "").trim() === "yes"
+        ? "terminal"
+        : null)
+      : f["--yes"]
+      ? "flag"
+      : null;
+    if (answer) {
       [st, r] = await call(
         c.home,
         "POST",
         "/p4/revoke",
-        { id: e.id, cwd: Deno.cwd(), yes: true, ...namedProfile(f), terminal_yes: true },
+        {
+          id: e.id,
+          cwd: Deno.cwd(),
+          yes: true,
+          ...namedProfile(f),
+          terminal_yes: true,
+          answered_by: answer,
+          ...(f["--sure"] ? { sure: true, sure_by: "flag" } : {}),
+        },
         300_000,
       );
       r = r && typeof r === "object" ? r : {};

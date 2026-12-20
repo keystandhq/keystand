@@ -419,8 +419,8 @@ export const TOOLS: Tool[] = [
     name: "keystand_revoke",
     title: "Revoke a key (popup approval)",
     description:
-      'Revoke a key on its site. confirm must be exactly "revoke <key>", and a human must click Approve in the ' +
-      "Keystand popup (an agent can't approve). keystand hands the site revoke to the Python build until Phase 4.",
+      'Revoke a key on its site. confirm must be exactly "revoke <key>" (ask the user first), and the user clicks ' +
+      "Approve in the Keystand popup. keystand hands the site revoke to the Python build until Phase 4.",
     inputSchema: obj({ key: KEYREF, confirm: { type: "string", maxLength: 200 } }, ["key", "confirm"]),
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     run: async (c, a) => {

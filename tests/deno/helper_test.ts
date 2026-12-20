@@ -158,6 +158,54 @@ Deno.test("helper: callers - foreign Host, web origins and missing X-Keystand ar
   }
 });
 
+Deno.test(
+  "helper: an approval's answer (terminal_yes, answered_by, sure_by) is taken only from the CLI token: never a web " +
+    'origin, a foreign Host, the extension or a page (docs/invariants.md "What the approvals are for")',
+  async () => {
+    const t = await boot();
+    const ext = await pairFake(t, () => ({ data: { approved: true } }));
+    try {
+      const answer = {
+        id: "abcdef123456",
+        yes: true,
+        terminal_yes: true,
+        answered_by: "flag",
+        sure: true,
+        sure_by: "person",
+      };
+      const mint = { site: "example", terminal_yes: true, answered_by: "flag", cwd: t.home };
+      for (const [path, body] of [["/p4/revoke", answer], ["/p4/get", mint]] as const) {
+        // a web page: refused before any route, even with the real CLI token
+        assertEquals(
+          (await t.call("POST", path, body, { Origin: "https://evil.example", "X-Keystand-Token": t.cli })).status,
+          403,
+          path,
+        );
+        // a page that reached 127.0.0.1 under another name (DNS rebinding): foreign Host
+        const rebound = await t.h.handle(
+          new Request(`http://evil.example:${t.h.port}${path}`, {
+            method: "POST",
+            headers: { "X-Keystand": "1", "X-Keystand-Token": t.cli, Host: `evil.example:${t.h.port}` },
+            body: JSON.stringify(body),
+          }),
+        );
+        assertEquals(rebound.status, 403, path);
+        await rebound.body?.cancel();
+        // the paired extension (its background or anything running in it): its token is not the CLI's
+        assertEquals((await t.call("POST", path, body, { "X-Keystand-Token": ext.token, ...EXT })).status, 401, path);
+        // the CLI token sent from an extension page context (an Origin) doesn't count either
+        assertEquals((await t.call("POST", path, body, { "X-Keystand-Token": t.cli, ...EXT })).status, 401, path);
+        // no token at all
+        assertEquals((await t.call("POST", path, body)).status, 401, path);
+      }
+      assertEquals(ext.jobs.filter((j) => j.cmd === "revoke" || j.cmd === "get").length, 0, "nothing was dispatched");
+    } finally {
+      await ext.stop();
+      await t.h.stop();
+    }
+  },
+);
+
 Deno.test("helper: pairing - another extension can't take over a profile's pairing without --replace", async () => {
   const t = await boot();
   try {

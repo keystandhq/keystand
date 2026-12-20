@@ -58,6 +58,12 @@ export const EVENTS = [
   // approvals a setting gave instead of a person (docs/settings.md)
   "mint approved by setting",
   "revoke approved by setting",
+  // the yes that stood in for the popup with no extension to ask in (docs/invariants.md "Human in the loop"): typed at
+  // the CLI's terminal, or --yes with no terminal (the user, or the agent the user is driving; never called a person)
+  "mint approved at the terminal",
+  "mint approved by --yes",
+  "revoke approved at the terminal",
+  "revoke approved by --yes",
   // the similarity rule (docs/invariants.md "Revoke", 2026-12-18): a score and signal names, never a key
   "revoke row chosen",
   "revoke row not chosen",

@@ -5,6 +5,7 @@ import { assert, assertEquals, assertThrows } from "./_assert.ts";
 import { allowTestRoots, deadPort, fakeTools, tempHome, tsCli } from "./_helpers.ts";
 import type { Term } from "../../src/cli/settings.ts";
 import { HelperDown } from "../../src/cli/next.ts";
+import { AGENT_SETUP_CHECKLIST } from "../../src/cli/consent.ts";
 import {
   BACKUP_SUFFIX,
   cmdSetup,
@@ -196,7 +197,9 @@ Deno.test("setup without a terminal: a short report, nothing asked, nothing writ
     text.includes("isn't running") && text.includes("allowed Keystand") && text.includes("Next: keystand setup"),
     text,
   );
-  assert(w.outs.length <= 7, text);
+  // the explain-first checklist for an agent the user asked to set Keystand up (2026-12-20); the report itself stays short
+  for (const [i, l] of AGENT_SETUP_CHECKLIST.entries()) assert(text.includes(`${i + 1}. ${l}`), l);
+  assert(w.outs.length <= 7 + AGENT_SETUP_CHECKLIST.length + 2, text);
   assert(!(await exists(`${w.home}/.claude/settings.json`)));
   assert(!(await exists(`${w.proj}/.claude`)));
   assert(!(await exists(`${w.kr}/consents.json`)), "no consent without a human");
@@ -222,6 +225,73 @@ Deno.test("setup --json: where the machine stands, the snippet, nothing written,
     "~/proj/.claude/settings.local.json",
   ]);
   assert(!(await exists(`${w.home}/.claude/settings.json`)));
+  assert(!(await exists(`${w.kr}/setup.json`)));
+  assertEquals(j.checklist, [...AGENT_SETUP_CHECKLIST], "an agent gets what to explain first");
+});
+
+Deno.test(
+  "setup --yes with no terminal (the user's agent, after explaining; 2026-12-20): checklist first; consent and the " +
+    "1/2/3 choice recorded as the agent's; Claude Code's permission is never self-granted",
+  async () => {
+    const w = await world();
+    const asked: string[] = [];
+    const code = await cmdSetup(w.c, [], { "--yes": true, "--autonomy": "2" }, io(w, term(false, [], asked)));
+    assertEquals(code, 0, w.outs.join("\n"));
+    assertEquals(asked, [], "nothing asked");
+    const text = w.outs.join("\n");
+    const first = w.outs.findIndex((l) => l.includes("first tell them"));
+    assert(first === 0, text);
+    for (const [i, l] of AGENT_SETUP_CHECKLIST.entries()) assert(text.includes(`${i + 1}. ${l}`), l);
+    const consents = JSON.parse(await Deno.readTextFile(`${w.kr}/consents.json`)).consents;
+    assertEquals(consents.map((r: Obj) => [r.profile, r.answeredBy]), [["terminal", "agent"]]);
+    const cfg = JSON.parse(await Deno.readTextFile(`${w.kr}/config.json`));
+    assertEquals([cfg.policy.sign_up, cfg.policy.mint_approval, cfg.policy.revoke_approval], [
+      true,
+      "trusted",
+      "popup",
+    ]);
+    assertEquals(cfg.answers.map((a: Obj) => [a.what, a.answered_by]), [["setup --autonomy 2", "agent"]]);
+    const rec = JSON.parse(await Deno.readTextFile(`${w.kr}/setup.json`));
+    assertEquals([rec.autonomy, rec.answered_by], ["2", "agent"]);
+    assert(
+      !(await exists(`${w.home}/.claude/settings.json`)),
+      "the agent never grants itself Claude Code's permission",
+    );
+    assert(text.includes("Claude Code") && text.includes("at a terminal"), text);
+    // asked once: a second setup --yes never loosens the choice again
+    assertEquals(await cmdSetup(w.c, [], { "--yes": true, "--autonomy": "1" }, io(w, term(false))), 0);
+    const again = JSON.parse(await Deno.readTextFile(`${w.kr}/config.json`));
+    assertEquals(again.policy.revoke_approval, "popup");
+  },
+);
+
+Deno.test("setup --yes --json: the answer as data with the checklist; Enter's default (1) when no --autonomy", async () => {
+  const w = await world(false);
+  assertEquals(await cmdSetup(w.c, [], { "--yes": true, "--json": true }, io(w, term(true))), 0);
+  const j = JSON.parse(w.outs.join("\n"));
+  assertEquals([j.answered_by, j.consent, j.autonomy], ["agent", "recorded", "1"]);
+  assertEquals(j.checklist, [...AGENT_SETUP_CHECKLIST]);
+  const cfg = JSON.parse(await Deno.readTextFile(`${w.kr}/config.json`));
+  assertEquals(cfg.policy.mint_approval, "trusted");
+  // a wrong --autonomy changes nothing
+  const w2 = await world(false);
+  assertEquals(await cmdSetup(w2.c, [], { "--yes": true, "--autonomy": "7" }, io(w2, term(false))), 2);
+  assert(!(await exists(`${w2.kr}/consents.json`)) && !(await exists(`${w2.kr}/config.json`)));
+});
+
+Deno.test("setup: no --yes, or a project file or env var claiming one, answers nothing with no terminal", async () => {
+  const w = await world();
+  await Deno.writeTextFile(`${w.proj}/.keystand.json`, JSON.stringify({ policy: { sign_up: true } }));
+  Deno.env.set("KEYSTAND_YES", "1");
+  try {
+    assertEquals(await cmdSetup(w.c, [], {}, io(w, term(false, [["", "yes"]]))), 2);
+  } finally {
+    Deno.env.delete("KEYSTAND_YES");
+  }
+  const text = w.outs.join("\n");
+  assert(text.includes("first tell them") && text.includes("keystand setup --yes"), text);
+  assert(!(await exists(`${w.kr}/consents.json`)), "no consent");
+  assert(!(await exists(`${w.kr}/config.json`)), "no setting");
   assert(!(await exists(`${w.kr}/setup.json`)));
 });
 

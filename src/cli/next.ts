@@ -118,7 +118,10 @@ async function req(c: Ctx, method: string, path: string, body?: unknown): Promis
 
 /** A create-key request (click --mint, learn mint, webmcp mint) under mint_approval (docs/settings.md). When the
  * mode is terminal the helper refuses with kind needs-terminal before anything is clicked; at a real TTY (never with
- * --json) this asks the person, and on "yes" sends the same request once more with terminal_yes. */
+ * --json) this asks the person, and on "yes" sends the same request once more with terminal_yes. Kept to a terminal
+ * on purpose (not the --yes that `get` and `revoke` take for the user's agent): here the agent is driving the page
+ * itself, so a create click it asks for may have been steered by that page's text (docs/invariants.md "What the
+ * approvals are for"). */
 async function mintRequest(c: Ctx, path: string, body: Obj, asJson: boolean): Promise<[number, any] | null> {
   let r = await req(c, "POST", path, body);
   if (

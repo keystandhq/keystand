@@ -133,3 +133,16 @@ Deno.test("settings set background_tabs: off by default, on and off without a te
   assertEquals(await cmdSettings(c, ["unset", "background_tabs"], {}, term(false)), 0);
   assertEquals(await shown(), { value: false, source: "default" });
 });
+
+Deno.test("settings set default_profile --yes with no terminal: the user's agent sets it, checklist first, recorded", async () => {
+  const { c, home, outs } = await ctx();
+  assertEquals(await cmdSettings(c, ["set", "default_profile", A], {}, term(false)), 2);
+  assert(outs.some((o) => o.includes(`settings set default_profile ${A} --yes`)), outs.join("\n"));
+  assertEquals(await readDefaultProfile(home), null);
+  outs.length = 0;
+  assertEquals(await cmdSettings(c, ["set", "default_profile", A], { "--yes": true }, term(false)), 0);
+  assert(outs[0].includes("first tell them"), outs.join("\n"));
+  assertEquals(await readDefaultProfile(home), A);
+  const cfg = JSON.parse(await Deno.readTextFile(`${home}/config.json`));
+  assertEquals(cfg.answers.map((a: Record<string, string>) => a.answered_by), ["agent"]);
+});
