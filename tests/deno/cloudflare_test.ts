@@ -70,6 +70,8 @@ class FakeCloudflare {
   failWithTokenInMessage = false;
   throwNetwork = false;
   groups: any[] = GROUPS;
+  /** a deleted token still verifies (Cloudflare's lag, or a delete that did nothing) */
+  deletedStillVerifies = false;
   /** the creator's own user id: GET /user/tokens/<creator id> shows its user policy (null: 404) */
   creatorUser: string | null = null;
 
@@ -109,7 +111,9 @@ class FakeCloudflare {
     if (path === "/user/tokens/verify") {
       if (tok === this.creator) return ok({ id: "c".repeat(32), status: "active" });
       const rec = tok ? this.tokens.get(tok) : null;
-      if (!rec || rec.status !== "active") return err(401, "Invalid API Token");
+      if (!rec || (rec.status !== "active" && !(rec.status === "deleted" && this.deletedStillVerifies))) {
+        return err(401, "Invalid API Token");
+      }
       return ok({ id: rec.id, status: "active", expires_on: rec.expires_on ?? null });
     }
     if (tok !== this.creator) return err(403, "Unauthorized to access requested resource");
@@ -1527,4 +1531,112 @@ Deno.test("creator labels: ks-cf-N, nothing personal; check() strict; the old na
   });
   assertEquals(eve.status, "ok", JSON.stringify(eve));
   assertEquals([env.two.main.created().length, env.two.work.created().length], [1, 0]);
+});
+
+// ---------- 2026-12-21 extension spot check (item 7): label, proof, --profile, history order, check ----------
+Deno.test("cloudflare: a get with no --label records the name Cloudflare got, decided before the create call", async () => {
+  const t = await Env.make();
+  await t.setupCreator();
+  const r = await t.get(["r2:read"], [], { start: t.proj });
+  assertEquals(r.action, "minted", JSON.stringify(r));
+  const tok = t.api.created()[0];
+  assert(typeof r.label === "string" && /^ks-[a-z0-9]{4}-proj$/.test(r.label), String(r.label));
+  assertEquals(tok.name, r.label); // the name on Cloudflare is the ledger's label
+  assertEquals((await t.ledger()).find((x) => x.id === r.key_id).label, r.label);
+  // a typed --label still names it, and still picks by name (reuse)
+  const r2 = await t.get(["r2:read"], [], { label: "mine" });
+  assertEquals([r2.action, r2.label, t.api.created()[1].name], ["minted", "mine", "mine"]);
+  assertEquals((await t.get(["r2:read"], [], { label: "mine" })).action, "reused");
+});
+
+Deno.test("cloudflare revoke: proof is the delete answer, then the token's own verify refused; both said", async () => {
+  const t = await Env.make();
+  await t.setupCreator();
+  const r = await t.get(["r2:read"], []);
+  const e = (await t.ledger()).find((x) => x.id === r.key_id);
+  const fl = t.flow();
+  const res = await t.cf(fl).revoke(e, await Project.at(fl.cfg, { start: t.proj }));
+  assertEquals([res.status, res.action, res.proof], ["ok", "revoked", "request"], JSON.stringify(res));
+  assertEquals(res.proofs, ["request", "check"]);
+  assertEquals(res.check, "refused (401/403)");
+  assert(t.api.calls.some(([m, p, w]) => m === "GET" && p === "/user/tokens/verify" && w === "token"));
+  const after = (await t.ledger()).find((x) => x.id === r.key_id);
+  assertEquals(after.status, "revoked");
+});
+
+Deno.test("cloudflare revoke: a token that still verifies after the rechecks is NOT revoked; stores kept, no retry", async () => {
+  const t = await Env.make();
+  await t.setupCreator();
+  const r = await t.get(["r2:read"], []);
+  const e = (await t.ledger()).find((x) => x.id === r.key_id);
+  t.api.deletedStillVerifies = true;
+  const fl = t.flow();
+  const waits: number[] = [];
+  const cf = new CF.Cloudflare(fl, {
+    fetchFn: t.api.fetch,
+    clock: CLOCK,
+    sleep: (ms) => (waits.push(ms), Promise.resolve()),
+  });
+  const res = await cf.revoke(e, await Project.at(fl.cfg, { start: t.proj }));
+  assertEquals([res.status, res.reason, res.proof], ["error", "key_still_valid", "check"], JSON.stringify(res));
+  assertEquals(waits.length, 3); // RECHECK_DELAYS_MS: only the check repeats
+  assertEquals(t.api.calls.filter(([m]) => m === "DELETE").length, 1); // never retried
+  const after = (await t.ledger()).find((x) => x.id === r.key_id);
+  assertEquals(after.status, "active");
+  assert(after.pointers.length > 0, "stores kept");
+});
+
+Deno.test("cloudflare revoke: already gone on Cloudflare (404) still says its proof", async () => {
+  const t = await Env.make();
+  await t.setupCreator();
+  const r = await t.get(["r2:read"], []);
+  const e = (await t.ledger()).find((x) => x.id === r.key_id);
+  t.api.tokens.clear(); // Cloudflare has no such token
+  const fl = t.flow();
+  const res = await t.cf(fl).revoke(e, await Project.at(fl.cfg, { start: t.proj }));
+  assertEquals([res.status, res.proof], ["ok", "check"], JSON.stringify(res)); // its own verify answered 401
+  assert(res.notes.some((n: string) => n.includes("already removed")));
+});
+
+Deno.test("cloudflare ids --profile: that profile's creator, never asks which of several", async () => {
+  const { fl, mainId, workId, two } = await twoProfileCreators();
+  const ids = (profile: string | null) =>
+    CF.cliIds(new CF.Cloudflare(fl, { fetchFn: two.fetchFn, clock: CLOCK, profile }));
+  assertEquals((await ids(null)).status, "needs_human"); // several, none named
+  assertEquals((await ids(WORK_PROFILE)).creator, workId);
+  assertEquals((await ids(MAIN_PROFILE)).creator, mainId);
+  // the CLI passes --profile through (src/cli/port.ts cmdCloudflare)
+  const src = await Deno.readTextFile(`${ROOT}/src/cli/port.ts`);
+  assert(/cliIds\(new cf\.Cloudflare\(fl, \{[^}]*profile: prof/.test(src), "cmdCloudflare drops --profile");
+});
+
+Deno.test("history: events known after the run that happened before the mint go in front of 'minted'", async () => {
+  const t = await Env.make();
+  await t.setupCreator();
+  const r = await t.get(["r2:read"], []);
+  const fl = t.flow();
+  await fl.addEventBeforeMint(r.key_id, "mint approved by setting", "(trusted)");
+  await fl.addEvent(r.key_id, "delivered", null);
+  const h = (await t.ledger()).find((x) => x.id === r.key_id).history.map((x: any) => x.event);
+  const mi = h.indexOf("minted");
+  assert(mi > 0 && h[mi - 1] === "mint approved by setting", JSON.stringify(h));
+  assert(h.length - 1 > mi, "a later event still goes after");
+});
+
+Deno.test("helper check of an API-minted Cloudflare token asks Cloudflare (checkEntry), not 'Phase 4 ports it'", async () => {
+  const { Helper } = await import("../../src/helper/server.ts");
+  const home = await tempHome();
+  const kr = `${home}/.keystand`;
+  await Deno.mkdir(kr, { recursive: true });
+  await Deno.writeTextFile(`${kr}/config.json`, JSON.stringify({ version: 1 }));
+  const self = {
+    o: { home: kr, places: { userRecipes: null, devRecipes: null, feedDir: null, bundled: null }, fetchFn: null },
+    checkCwd: null,
+  };
+  const e = { id: "abcdefabcdef", site: "cloudflare", status: "active", apiMinted: "cloudflare", pointers: [] };
+  const [ok, why] = await (Helper.prototype as any).checkCloudflare.call(self, e);
+  assertEquals(ok, null);
+  assertEquals(why, "no readable copy (keystand where)"); // Cloudflare.checkEntry's own answer
+  const src = await Deno.readTextFile(`${ROOT}/src/helper/server.ts`);
+  assert(!src.includes("Phase 4 ports it"));
 });

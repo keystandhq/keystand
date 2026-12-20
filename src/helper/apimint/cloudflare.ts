@@ -60,10 +60,12 @@ import {
   check as checkLabel,
   creatorLabel,
   defaultLabel,
+  freeLabel,
   isCreatorLabel,
   isLive,
   nameClash,
 } from "../../core/labels.ts";
+import { RECHECK_DELAYS_MS } from "../../playwright/revoke_proof.ts";
 import { type Entry, type Flow, human, MintFailed, Project, result, setOn, type Target } from "../flow.ts";
 
 export const SITE = "cloudflare";
@@ -763,6 +765,7 @@ export class Cloudflare {
   current: Entry | null = null;
   /** reads account ids from the dashboard when the creator can't list them (null: don't) */
   detectAccounts: DetectAccounts | null;
+  readonly sleep: (ms: number) => Promise<void>;
 
   constructor(fl: Flow, o: {
     fetchFn?: FetchFn | null;
@@ -771,8 +774,11 @@ export class Cloudflare {
     profile?: string | null;
     hints?: Array<string | null>;
     detectAccounts?: DetectAccounts | null;
+    /** the wait between the rechecks of a revoked token that still verified (tests pass their own) */
+    sleep?: ((ms: number) => Promise<void>) | null;
   } = {}) {
     this.fl = fl;
+    this.sleep = o.sleep ?? ((ms) => new Promise<void>((done) => setTimeout(done, ms)));
     this.detectAccounts = o.detectAccounts ?? null;
     this.fetchFn = o.fetchFn ?? fl.fetchFn ?? null;
     this.clock = o.clock ?? (() => new Date());
@@ -1332,10 +1338,12 @@ export class Cloudflare {
     for (const v of vars) {
       if (!valid("var", v)) return result("error", { site: SITE, error: `variable name ${v} isn't allowed` });
     }
-    const label = o.label ?? null;
-    if (label !== null && isCreatorLabel(label)) {
-      return result("error", { site: SITE, error: `${label} is reserved for the token creator` });
+    if (o.label != null && isCreatorLabel(o.label)) {
+      return result("error", { site: SITE, error: `${o.label} is reserved for the token creator` });
     }
+    // no --label: the name is decided here, before the create call, unique on the site (src/core/labels.ts), and the
+    // ledger row carries it (before, the row and the result said label null while Cloudflare got a random name)
+    const label = o.label ?? freeLabel(await this.fl.ledger.load(), SITE, false, () => defaultLabel(o.start ?? ""));
     const minted: { id?: string; tok?: Record<string, any> } = {};
     const mint = async (lbl: string | null) => {
       const name = lbl || label || defaultLabel("");
@@ -1366,7 +1374,7 @@ export class Cloudflare {
       reuseOnly: !!o.reuseOnly,
       perms: req.perms,
       scope: req.scope,
-      ...(label !== null ? { pickLabel: label } : {}),
+      ...(o.label != null ? { pickLabel: o.label } : {}),
       ...(o.pickId != null ? { pickId: o.pickId } : {}),
     });
     const notes: string[] = [];
@@ -1589,32 +1597,83 @@ export class Cloudflare {
     }
     const tid = e.cloudflare?.tokenId;
     if (!tid) return result("error", { site: SITE, entry: e, error: "no Cloudflare token id recorded" });
+    // The proof (docs/revoke-simple.md, src/playwright/revoke_proof.ts): (a) `request`: Cloudflare's own 2xx answer to
+    // DELETE /user/tokens/<our token id> (the URL names our id); (b) `check`: the token itself then asking the verify
+    // endpoint and being refused (401/403). A token that still verifies after the rechecks is a failure: nothing local
+    // is deleted, nothing is retried. A 404 is Cloudflare saying it has no such token: already gone.
+    let held: Secret | null = null;
+    try {
+      held = await this.fl.readKey(e.id); // read before any stored copy goes; only into the verify request's header
+    } catch { /* no readable copy: no check */ }
     let gone: boolean;
     try {
       gone = (await (await this.creatorFor(e)).call("DELETE", `/user/tokens/${tid}`, null, { ok404: true })) === null;
     } catch (x) {
-      if (x instanceof CFError) return asResult(x);
+      if (x instanceof CFError) return { ...asResult(x), proof: "unverified" };
       throw x;
     }
+    let ck: boolean | null = null;
+    if (held) {
+      for (let i = 0;; i++) {
+        ck = await this.verifyValue(held);
+        if (ck !== true || i >= RECHECK_DELAYS_MS.length) break;
+        await this.sleep(RECHECK_DELAYS_MS[i]);
+      }
+    }
+    const checkSaid = ck === false
+      ? "refused (401/403)"
+      : ck === true
+      ? "still valid"
+      : held === null
+      ? "not run (no readable copy)"
+      : "no clear answer";
+    held = null;
+    if (ck === true) {
+      await this.fl.addEvent(e.id, "revoke proof", "check: the token still works after rechecks").catch(() => {});
+      return {
+        ...result("error", {
+          site: SITE,
+          entry: e,
+          error: "Cloudflare answered the delete, but the token still verifies, so it is NOT revoked; nothing was " +
+            "deleted from the stores and nothing was retried",
+        }),
+        reason: "key_still_valid",
+        proof: "check",
+        proofs: [],
+        check: checkSaid,
+      };
+    }
+    // every proof that held, the decisive one first: the delete answer, then the token's own refusal
+    const proofs = [...(!gone ? ["request"] : []), ...(ck === false ? ["check"] : [])];
+    const proof = proofs[0] ?? "list"; // a 404 alone: Cloudflare lists no such token
+    await this.fl.addEvent(e.id, "revoke proof", proofs.join("+") || "not-found").catch(() => {});
     let [deleted, pending] = await this.fl.cleanup(e.id, proj);
     for (const d of (await this.fl.ledger.load()).filter((x) => x?.derivedFrom === e.id && x?.status === "active")) {
       const [dd, pp] = await this.fl.cleanup(d.id, proj);
       deleted = [...deleted, ...dd];
       pending = [...pending, ...pp];
     }
-    const notes = gone ? ["Cloudflare had already removed it"] : [];
+    const notes = gone
+      ? ["Cloudflare had already removed it (not found on Cloudflare, assumed already deleted)"]
+      : ["Cloudflare answered the delete of this token's id"];
+    notes.push(`the token's own verify: ${checkSaid}`);
     const h = pending.length
       ? human(`${pending[0].store}: ${pending[0].fix || pending[0].message}`, "keystand sync")
       : null;
-    return result(pending.length ? "partial" : "ok", {
-      action: "revoked",
-      site: SITE,
-      entry: e,
-      delivered: deleted,
-      pending,
-      human: h,
-      notes,
-    });
+    return {
+      ...result(pending.length ? "partial" : "ok", {
+        action: "revoked",
+        site: SITE,
+        entry: e,
+        delivered: deleted,
+        pending,
+        human: h,
+        notes,
+      }),
+      proof,
+      proofs,
+      check: checkSaid,
+    };
   }
 
   // -- bootstrap (paste) --
