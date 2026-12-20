@@ -75,7 +75,19 @@ export function home(ui: Ui, version: string, uses: "keystand" | "playwright" | 
     ...wrap(ui, SAFETY),
     ...section("First time", [
       ["keystand setup", "once on this computer"],
-      [uses === "keystand" ? "keystand pair <code>" : "keystand pair playwright", "connect your Chrome"],
+      ...(uses === "keystand"
+        ? [["keystand pair <code>", "connect your Chrome"]] as [string, string][]
+        : uses === "playwright"
+        ? [["keystand pair playwright", "connect your Chrome"]] as [string, string][]
+        : [
+          [
+            "keystand pair <code>",
+            "connect Chrome: the Keystand extension (recommended), the 6-digit code in its popup",
+          ],
+          ...(Deno.build.os === "darwin" || Deno.build.os === "windows"
+            ? [["keystand pair playwright", "or the Playwright Extension"]] as [string, string][]
+            : []),
+        ] as [string, string][]),
       ["keystand tour", "get a real free key and try it; asks before creating one (unless you turned asking off)"],
       ["keystand doctor", "is everything working?"],
     ]),

@@ -44,58 +44,39 @@ Built 2026-12-21 (`src/cli/setup.ts`; the wording is `chromeWays` in `src/cli/ch
 Keystand extension; 2 = the Playwright Extension), keeps the answer as `browser` in `~/.keystand/setup.json` and ends
 with that way's pair command. It pairs nothing: the last pairing still decides. Linux has only the extension, so no
 question. With no terminal, `--json` (`chromeWays`), `doctor` and `pair list` with nothing paired, both ways are listed
-with how to get each and its pair command; `setup --yes` (the user's agent) takes the Keystand extension. The
-extension's own Chrome Web Store address isn't in this repo yet: the text points to https://keystand.dev/setup/ for it.
-The design it came from:
+with how to get each and its pair command; `setup --yes` (the user's agent) takes the Keystand extension unless
+`--browser playwright` says otherwise. The Keystand extension's Chrome Web Store address is
+https://chromewebstore.google.com/detail/keystand/kjnfpkchlpgdimenlbmpjmocgojcmlid (`KEYSTAND_STORE_URL`). The design it
+came from:
 
-|                            | Keystand extension (default)                                 | Playwright Extension                                                                                              |
-| -------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| What runs the recipe       | Keystand's own extension (`extension/`)                      | Keystand's Playwright runner, through the Playwright Extension in your own Chrome                                 |
-| What you install           | Keystand extension (unpacked or Web Store)                   | The Playwright Extension (Chrome Web Store), which other tools already use                                        |
-| What the connection can do | Only act on a recipe's own domains; no page access otherwise | Whatever the Playwright token allows: the whole signed-in Chrome. Keystand's runner keeps the recipe rules itself |
-| Pairing                    | a 6-digit code the popup shows                               | the extension's token, pasted once                                                                                |
+|                            | Keystand extension (default)                                   | Playwright Extension                                                                                              |
+| -------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| What runs the recipe       | Keystand's own extension (`extension/`)                        | Keystand's Playwright runner, through the Playwright Extension in your own Chrome                                 |
+| What you install           | Keystand extension (Chrome Web Store; unpacked for developers) | The Playwright Extension (Chrome Web Store), which other tools already use                                        |
+| What the connection can do | Only act on a recipe's own domains; no page access otherwise   | Whatever the Playwright token allows: the whole signed-in Chrome. Keystand's runner keeps the recipe rules itself |
+| Pairing                    | the 6-digit code in the Keystand extension's popup             | the extension's token, pasted once                                                                                |
 
 The first stays the default: it is narrower, so choosing the second is a **loosening** and, like every loosening, needs
 a typed yes at a terminal (yours, or your agent's after it explains what it allows).
 
-## `keystand setup`, step 1
+## `keystand setup`, the Chrome question, and switching (built)
+
+`keystand setup` asks "Which way should Keystand drive your Chrome?" with two answers (Enter or `1` the Keystand
+extension, `2` the Playwright Extension); there is no "Both" answer and no `browser` setting in `keystand settings`. The
+answer pairs nothing ([setup.md](setup.md)); the user's agent records it with
+`keystand setup --yes --browser
+extension|playwright`. The pairing then decides, as above:
 
 ```
-1. Chrome
-   How should Keystand work in Chrome?
-     [1] Keystand extension           (recommended: it can only act on the sites in recipes)
-     [2] Playwright Extension         (drives your own Chrome through Playwright; the token it gives can control every tab)
-     [3] Both                         (you pick per command with --browser keystand|playwright)
-   Choose [1]:
+keystand pair <code>               the Keystand extension (the 6-digit code in the Keystand extension's popup)
+keystand pair playwright           pair the Playwright Extension and make it the browser (--keep: pair it, keep the extension)
+keystand pair list                 every pairing of both kinds, each labelled, and which one keystand get uses
+keystand pair revoke playwright    forget the Playwright token; the Keystand extension (if paired) is the browser again
 ```
 
-Choosing 2 or 3 continues:
-
-```
-Playwright Extension: checking Chrome profile "Default"... not found.
-Install it: https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm
-Press Enter when it is installed (s to skip):
-Keystand needs the Playwright Extension's token.
-In Chrome: puzzle-piece icon > Playwright Extension > Copy (the button next to the token).
-Or paste the token here and press Enter (it won't show):
-Connecting... connected (3 tabs). The token is in the OS vault (macOS Keychain, Windows Credential Manager, `secret-tool` on Linux); Keystand never prints it.
-Browser: playwright (Chrome profile Default).  Change it any time: keystand pair playwright | keystand settings set browser keystand
-```
-
-The same step is `keystand pair playwright [--profile Default]` for people who skip setup, the alternative to
-`keystand pair <code>`:
-
-```
-keystand pair playwright           pair the Playwright Extension (your Copy click or a paste, connection test, token saved)
-keystand pair list                 both kinds: "keystand  Default  engine 12" / "playwright  Default  token stored"
-keystand pair revoke playwright    forget the token (the extension can also regenerate it)
-```
-
-## The setting
-
-`browser` (global, per profile with `--profile`): `keystand` (default), `playwright`, `both`. Loosening it needs a
-terminal like the other settings. `keystand get/revoke/recipe test` read it; `--browser keystand|playwright` overrides
-it for one command when `both`. `keystand doctor` reports it and whether the chosen side is reachable.
+With both kinds paired, `pair list` and `doctor` say which one `keystand get` uses and how to switch: to the Keystand
+extension `keystand pair revoke playwright`, to the Playwright Extension `keystand pair playwright`; for one project
+only, `"browser": "keystand"` or `"playwright"` in its `.keystand.json`.
 
 ## How a Playwright run reaches the rest of Keystand
 

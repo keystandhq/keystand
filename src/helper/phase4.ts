@@ -5,7 +5,15 @@
 // the CLI process, as in the Python build. Routes are dispatched from src/helper/server.ts; each returns
 // [HTTP status, body]. No body ever carries a key value.
 // deno-lint-ignore-file no-explicit-any
-import { TERMINAL_CONSENT_REQUIRED, terminalConsent } from "./consent.ts";
+import {
+  EXT_VERSIONS,
+  readConsents,
+  TERMINAL_CONSENT_REQUIRED,
+  TERMINAL_PROFILE,
+  TERMINAL_VERSIONS,
+  terminalConsent,
+} from "./consent.ts";
+import { chromeWays, PAIR_EXT_CMD, PAIR_PW_CMD } from "../cli/chromes.ts";
 import * as fs from "../core/fs.ts";
 import { apiMint } from "./apimint.ts";
 import { isAbsolute, join } from "../core/path.ts";
@@ -379,6 +387,43 @@ function stillStoring(site: string, kid: string): Res {
   return [200, { ok: false, result: res }];
 }
 
+/** `get` on a computer where Keystand isn't set up yet (reason no_consent): the one step, consent first. */
+export const NO_CONSENT = {
+  error: "Keystand isn't set up on this computer yet: nobody has allowed it to use your Chrome. Run `keystand setup` " +
+    "(or your agent, after explaining each step: `keystand setup --yes`)",
+  kind: "consent",
+  reason: "no_consent",
+};
+
+/** `get` with the consent given but no Chrome paired either way (reason not_paired): both pair commands. */
+export function notPaired(os: string = Deno.build.os): Obj {
+  return {
+    error: `No Chrome is paired with Keystand yet. Pair one: ${
+      chromeWays(os).length > 1
+        ? `${PAIR_EXT_CMD} (the Keystand extension, recommended), or ${PAIR_PW_CMD}`
+        : PAIR_EXT_CMD
+    }`,
+    kind: "no-extension",
+    reason: "not_paired",
+  };
+}
+
+/** Before a new key: is this computer set up? No consent at all (the terminal's or a Keystand extension's page) is
+ * no_consent; a consent but nothing paired either way (and nothing connected) is not_paired. null: go on. */
+export async function setupGap(h: Helper, pwBrowser: boolean, isApi = false): Promise<Obj | null> {
+  if (pwBrowser) return null; // the Playwright pairing exists and its consent was checked first
+  const rows = await readConsents(h.o.home);
+  const consent = rows.some((r) =>
+    (r.profile === TERMINAL_PROFILE && TERMINAL_VERSIONS.includes(r.version)) || EXT_VERSIONS.includes(r.version)
+  );
+  if (!consent && !h.paired.length && !h.connected().length) return NO_CONSENT;
+  if (isApi) return null; // no browser step
+  if (!h.paired.length && !h.connected().length && !pwPairings(await readBrowser(h.o.home)).length) {
+    return notPaired();
+  }
+  return null;
+}
+
 /** Playwright, when the last pairing chose it (browser.json) or the project's .keystand.json says "playwright" and a
  * Playwright pairing exists; else the Keystand extension. A broken project file never blocks a get: the pairing decides. */
 export async function browserIsPlaywright(home: string, cwd: string | null): Promise<boolean> {
@@ -409,12 +454,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
   // the browser the last pairing chose (or this project's .keystand.json says): Playwright runs the browser step itself and
   // needs no paired Keystand extension
   const pwBrowser = await browserIsPlaywright(h.o.home, typeof b.cwd === "string" && isAbsolute(b.cwd) ? b.cwd : null);
-  if (TERMINAL_CONSENT_REQUIRED && pwBrowser && !(await terminalConsent(h.o.home))) {
-    return [409, {
-      error: "Playwright needs your consent first: run `keystand consent` in a terminal (the agent can't give it)",
-      kind: "consent",
-    }];
-  }
+  if (TERMINAL_CONSENT_REQUIRED && pwBrowser && !(await terminalConsent(h.o.home))) return [409, NO_CONSENT];
   let pwProfile: string | null = null;
   if (pwBrowser) {
     const cfg = await readBrowser(h.o.home);
@@ -536,6 +576,10 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
           if ("error" in p) throw new MintFailed(409, { error: p.error, kind: "profile" }, false);
           pwProfile = p.profile;
         }
+        // Nothing set up on this computer yet (no consent, no Chrome paired): say that step, never "approve in the
+        // popup" to someone with no popup. Before the approval, so nothing is clicked and fl.get drops the row.
+        const gap = await setupGap(h, pwBrowser, isApi);
+        if (gap) throw new MintFailed(409, gap, false);
         // A new key is about to be made (reuse and adopt found none; they never get here): mint_approval decides who
         // approves it (popup / terminal / trusted), for a browser mint and a kind: "api" one alike. The pending row is
         // already written; a refusal clicks nothing, so fl.get drops it.

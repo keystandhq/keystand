@@ -116,6 +116,18 @@ each time. What each answer means: [docs/setup.md](docs/setup.md).
 
 Pick one way.
 
+**Keystand extension** (recommended; macOS, Linux, Windows). Add
+[Keystand from the Chrome Web Store](https://chromewebstore.google.com/detail/keystand/kjnfpkchlpgdimenlbmpjmocgojcmlid)
+in the Chrome you are signed in to. Its setup page asks for the same yes (Allow automation), then pair with the 6-digit
+code in the Keystand extension's popup:
+
+```sh
+keystand pair 123456   # the 6-digit code in the Keystand extension's popup
+```
+
+With this way, new keys ask for a click in the extension's popup. Developers can load the extension's folder from a
+checkout instead (`chrome://extensions`, **Developer mode**, **Load unpacked**).
+
 **Playwright Extension** (macOS, Windows). Install Microsoft's
 [Playwright Extension](https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm)
 in the Chrome you are signed in to, then:
@@ -128,16 +140,6 @@ Keystand says what it is waiting for. In Chrome: click the puzzle-piece icon, th
 **Copy** next to the token. Keystand picks it up and goes on by itself; pasting the token at the hidden prompt works
 too. This token can control that whole Chrome profile, so a separate Chrome profile for Keystand is a good idea. Step by
 step: [keystand.dev/docs/guides/playwright](https://keystand.dev/docs/guides/playwright/).
-
-**Keystand extension** (macOS, Linux, Windows). The install puts the extension's folder on disk and prints where. In
-Chrome: open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and pick that folder. Its setup
-page asks for the same yes and shows a 6-digit code:
-
-```sh
-keystand pair 123456   # the code the extension shows
-```
-
-With this way, new keys ask for a click in the extension's popup.
 
 `keystand doctor` says whether everything is working, and what to do if not.
 

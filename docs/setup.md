@@ -22,9 +22,9 @@ Keystand setup
 
 2/4  Which way should Keystand drive your Chrome?
 
-     1  Keystand extension: recommended; acts only on the sites in recipes (a few newer revoke modes need 2)
+     1  Keystand extension: recommended; acts only on the sites in recipes (a few sites can only delete keys with 2)
      2  Playwright Extension: Microsoft's; its token can control your whole Chrome profile
-     Press Enter for the Keystand extension, or type 2:
+     Press Enter for 1 (the Keystand extension), or type 2:
 
 3/4  How much should Keystand do for you?
 
@@ -44,23 +44,38 @@ Keystand setup
 
 Anonymous usage stats are on. Turn off: keystand settings set anonymous_telemetry off
 
-… Not finished yet: Chrome still needs the Keystand extension
-Next: add it from the Chrome Web Store (steps: https://keystand.dev/setup/), then keystand pair <the 6-digit code its popup shows>
+… Not finished yet: Chrome still has to be paired
+Next: add the Keystand extension to Chrome (https://chromewebstore.google.com/detail/keystand/kjnfpkchlpgdimenlbmpjmocgojcmlid), then keystand pair <the 6-digit code in the Keystand extension's popup>
 ```
 
-With 2 it ends `… Not finished yet: Chrome still has to be paired` and `Next: keystand pair playwright`.
+With 2 it ends `Next: keystand pair playwright`. When more than pairing is left (Keystand isn't running, no consent),
+every step is listed in order and the run exits 2:
+
+```
+  1. start Keystand: keystand start
+  2. add the Keystand extension to Chrome (https://chromewebstore.google.com/detail/keystand/kjnfpkchlpgdimenlbmpjmocgojcmlid), then keystand pair <the 6-digit code in the Keystand extension's popup>
+
+✗ Not ready: 2 steps left
+Next: keystand start
+```
+
+A `n` at the consent (or Ctrl-D, or three answers it didn't understand) is said in words ("You didn't allow Keystand to
+use your Chrome, so it can't do anything yet. Nothing else is asked now."), the other questions are skipped, and it ends
+`✗ Not set up: you didn't allow Keystand to use your Chrome` / `Next: keystand consent`, exit 2. A skipped Chrome
+question says "Skipped: no way chosen"; a skipped 1/2/3 question says "Skipped: nothing was changed". Exit 0 only when
+nothing is left, or only pairing Chrome (the person's own step, `…`).
 
 Every yes/no question is the same: Enter or `y` is yes, `n` is no, and no answer at all (Ctrl-D) is no.
 
 1. **Chrome.** The same agreement the extension asks for on its setup page (`keystand consent` asks it alone, with the
    terms link; `keystand consent withdraw` takes it back). One line goes in `~/.keystand/consents.json`.
-2. **Which way drives Chrome**, only while nothing is paired, on macOS and Windows, and asked once (kept as `browser`
-   in `~/.keystand/setup.json`). `1` (Enter, the documented default, [browser-backend.md](browser-backend.md)) is the
+2. **Which way drives Chrome**, only while nothing is paired, on macOS and Windows, and asked once (kept as `browser` in
+   `~/.keystand/setup.json`). `1` (Enter, the documented default, [browser-backend.md](browser-backend.md)) is the
    Keystand extension: it can only act on the sites in recipes and has the narrowest access; some newer revoke modes run
    only on Playwright. `2` is Microsoft's Playwright Extension, whose token can control the whole Chrome profile. The
    answer pairs nothing: the outcome line gives that way's pair command, and the last pairing decides which one runs.
-   Linux has only the Keystand extension, so it isn't asked there. Ctrl-D or three wrong answers: both ways are listed
-   at the end with both pair commands.
+   Linux has only the Keystand extension, so it isn't asked there. Ctrl-D or three wrong answers: "Skipped: no way
+   chosen", and both ways are listed at the end with both pair commands.
 3. **Approvals.** Enter or `1` is `trusted-defaults`, the same as `keystand settings set --all trusted-defaults`. `2`
    lets agents make keys and keeps sign-up and deleting on ask. `3` asks for all of it. This answer is the confirmation,
    so there is no second `yes`. It is asked once: a later `keystand setup` never changes it
@@ -72,8 +87,8 @@ Every yes/no question is the same: Enter or `y` is yes, `n` is no, and no answer
 
 Before the questions, only when needed: one line if the helper isn't running (`keystand start`), one question for
 starting it at login, and the 6-digit code if the Keystand extension is waiting to pair. The last line is the next
-command; where there is no Playwright way (Linux) it opens <https://keystand.dev/setup/>. Anonymous telemetry is on by
-default and stated just above the outcome ([telemetry.md](telemetry.md)).
+command; where there is no Playwright way (Linux) it opens the Keystand extension's Chrome Web Store page. Anonymous
+telemetry is on by default and stated just above the outcome ([telemetry.md](telemetry.md)).
 
 ## What every run ends with
 
@@ -95,8 +110,8 @@ is unchanged.
 
 - `--json`, an env var or a project file can't loosen a setting. A loosening is a typed `yes` at a terminal, or your
   agent's explicit `--yes` after it explained the step to you (decided 2026-12-20): with this rule allowed, Claude Code
-  won't ask you before such a command, so your agent's word is the answer. It is recorded as the agent's
-  (`config.json` `answers`). The rule itself is never added by an agent: setup adds it only on a yes at a terminal.
+  won't ask you before such a command, so your agent's word is the answer. It is recorded as the agent's (`config.json`
+  `answers`). The rule itself is never added by an agent: setup adds it only on a yes at a terminal.
 - `mint_approval` and `revoke_approval` still apply: a popup or terminal approval is still asked for.
 - No command shows an agent a key value; `keystand add` refuses without a terminal.
 - Claude Code still asks when `keystand` is chained (`&&`, `;`), piped, or inside `$(...)`: agents should call
@@ -111,27 +126,34 @@ with nothing paired, both ways to drive Chrome, each with how to get it and its 
 - Chrome isn't paired
   Keystand drives your Chrome one of two ways. Pick one:
     1. Keystand extension (recommended; it can only act on the sites in recipes and has the narrowest access to Chrome; some newer revoke modes run only on Playwright)
-       Get it: add it to Chrome from the Chrome Web Store (steps: https://keystand.dev/setup/)
-       Then:   keystand pair <the 6-digit code its popup shows>
+       Get it: add it to Chrome from https://chromewebstore.google.com/detail/keystand/kjnfpkchlpgdimenlbmpjmocgojcmlid (steps: https://keystand.dev/setup/)
+       Then:   keystand pair <the 6-digit code in the Keystand extension's popup>
     2. Playwright Extension (Microsoft's; the token it gives can control your whole Chrome profile)
-       Get it: add it to Chrome from https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm (or let the pair command open that page)
+       Get it: add it to Chrome from https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm
        Then:   keystand pair playwright   (then click Copy in Chrome, or paste the token)
 ```
 
-`keystand doctor` and `keystand pair` / `pair list` say the same when nothing is paired. `setup --yes` (the user's
-agent, after explaining) prints these lines too and takes the Keystand extension, like Enter; pairing stays the user's
-step.
+`keystand doctor` and `keystand pair` / `pair list` say the same when nothing is paired (`pair list` then exits 2). The
+`human` line tells an agent to explain each step, ask the 1/2/3 choice and which way to drive Chrome, then run
+`keystand setup --yes --autonomy <1|2|3> --browser <extension|playwright>`.
+
+`setup --yes` (the user's agent) prints the checklist first, before anything is recorded ("You ran this with --yes, so
+you are answering for the user. Tell them these points now if you haven't yet:"), then what it recorded, including the
+way: `Chrome: the Keystand extension (the default; ask the user, and pass --browser playwright for the other way)`, or
+`(answered by your agent (--browser))`, and the other way's pair command. `--browser extension|playwright` records the
+user's answer (`playwright` only on macOS and Windows; anything else changes nothing, exit 2). Pairing stays the user's
+step. `--json` adds `browser` and `browserBy` (`flag`, `earlier`, `default`).
 
 `--json` (`keystand.setup/1`): `ran`, `helper`, `paired`, `profiles`, `settings`, `trustedDefaults`, `telemetry`,
 `claudeCode` (`detected`, `allowed`, `files` with `~`-relative paths, `snippet`), `human`, and with nothing paired
-`chromeWays` (`id`, `name`, `why`, `short`, `get`, `next` for each way). Exit 2 while something is
-left for the human (helper down, nothing paired, Claude Code without the rule), else 0.
+`chromeWays` (`id`, `name`, `why`, `short`, `get`, `next` for each way). Exit 2 while something is left for the human
+(helper down, nothing paired, Claude Code without the rule), else 0.
 
 ## What it writes
 
 - `~/.keystand/setup.json` (0600) after a run at a terminal:
-  `{"schema": "keystand.setup/1", "at": ..., "version": ..., "browser": "keystand"|"playwright"}`. Nothing personal. `keystand init` (text) prints one line
-  suggesting `keystand setup` until this file exists.
+  `{"schema": "keystand.setup/1", "at": ..., "version": ..., "browser": "keystand"|"playwright"}`. Nothing personal.
+  `keystand init` (text) prints one line suggesting `keystand setup` until this file exists.
 - On yes: `~/.claude/settings.json` and its `.keystand-bak` copy.
 - Through `settings`: `~/.keystand/config.json`, only after settings' own yes.
 

@@ -3,12 +3,12 @@ title: "Use Keystand with the Playwright Extension"
 nav: "Without our extension"
 order: 1.5
 desc: "Get API keys with the keystand CLI and Microsoft's Playwright Extension, without installing the Keystand Chrome extension. Five steps on a Mac."
-lede: "You don't need the Keystand extension. Keystand can work in your Chrome through Microsoft's Playwright Extension, which is already in the Chrome Web Store. Five steps, about two minutes."
+lede: "The other way to connect Chrome: instead of the Keystand extension (recommended, in the Chrome Web Store), Keystand can work in your Chrome through Microsoft's Playwright Extension, which is also in the Chrome Web Store. Five steps, about two minutes."
 ---
 
 ## What you need
 
-- A Mac with Chrome. (Linux and Windows use the [Keystand extension](/docs/) for now.)
+- Chrome on macOS or Windows. (On Linux, use the [Keystand extension](https://chromewebstore.google.com/detail/keystand/kjnfpkchlpgdimenlbmpjmocgojcmlid).)
 - Keystand 1.1.0 or newer, which this guide describes: `keystand --version`. Older copies: run `keystand update`
   or the installer again.
 

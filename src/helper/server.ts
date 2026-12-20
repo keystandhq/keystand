@@ -47,7 +47,7 @@ import type { LearnState, RefInfo } from "../learn/learn.ts";
 import * as p3 from "./phase3.ts";
 import * as p4 from "./phase4.ts";
 import { manualRoute } from "./manual.ts";
-import { autonomyOf, consentRow, readConsents, recordConsent } from "./consent.ts";
+import { autonomyOf, consentRow, readConsents, recordConsent, terminalConsent } from "./consent.ts";
 import * as facts from "../core/facts.ts";
 import * as multi from "./multi.ts";
 import * as drive from "./drive.ts";
@@ -69,6 +69,7 @@ import { AUDIO_FILE, AUDIO_MAX, looksLikeMp3, readTour, TOUR_DIR } from "../core
 import { cleanEngine, cleanExtVersion } from "../core/update.ts";
 import { localVersionReport } from "./versions.ts";
 import { activeBlocklist, blockedBody, type BlockEntry, matchBlock } from "../core/blocklist.ts";
+import { devCopy, extUpdateHow } from "../cli/chromes.ts";
 
 /** Header names, newest first: X-Keystand<suffix>, else the Keyrack-era X-Keyrack<suffix>, else the KeyGal-era
  * X-KeyGal<suffix> (an extension or CLI from before the rename). The first one present wins. */
@@ -400,7 +401,7 @@ export class Helper {
     const have = this.engines.get(who) ?? 1;
     if (have < need) {
       return `this recipe needs a newer Keystand extension: it needs Keystand engine ${need}, but the extension in ${who} has engine ${have}. ` +
-        "Update the Keystand extension (pull the repo, then `keystand reload` or reload it in chrome://extensions).";
+        extUpdateHow(this.devExtension(who));
     }
     return null;
   }
@@ -527,7 +528,12 @@ export class Helper {
     return `the Keystand extension in ${profile} is older than this helper (` +
       (old ? `engine ${have}; the helper runs engine ${ENGINE}` : "an earlier copy") +
       (unknownCmd ? `, and it doesn't know \`${unknownCmd}\`` : "") +
-      `): reload the Keystand extension in ${profile} (keystand reload, or its reload button in chrome://extensions)`;
+      `): ${extUpdateHow(this.devExtension(profile))}`;
+  }
+
+  /** Is the extension paired for this profile a developer copy (KEYSTAND_DEV, or not the Web Store's id)? */
+  devExtension(profile: string): boolean {
+    return devCopy(this.paired.find((p) => p.profile === profile)?.extension ?? null);
   }
 
   // ---------- sites.json (learned; profiles.json is never written here) ----------
@@ -950,7 +956,11 @@ export class Helper {
           engine: Number.isInteger(b.engine) ? b.engine : 0,
           version: typeof b.version === "string" ? b.version.slice(0, 32) : "?",
         });
-        this.log(`pairing requested by the extension in ${profile}: run \`keystand pair <the code it shows>\``);
+        this.log(
+          `pairing requested by the extension in ${
+            profile === "unknown" ? "this Chrome (no Google account signed in)" : profile
+          }: run \`keystand pair <the 6-digit code in the Keystand extension's popup>\``,
+        );
       }
       return json(200, { paired: false });
     }
@@ -1047,6 +1057,9 @@ export class Helper {
         const tour = await readTour(this.o.home);
         return json(200, {
           autonomy: autonomyOf(pol),
+          // the setup page's "Right now signing up is on/off" and "you also agreed in your terminal on <date>"
+          signUp: pol.sign_up === true,
+          terminalAgreedAt: (await terminalConsent(this.o.home))?.agreedAt.slice(0, 10) ?? null,
           consent: mine[mine.length - 1] ?? null,
           tour, // {state, stage, site, at}: the same record `keystand tour` keeps in setup.json
           keys: await this.activeKeys(),
@@ -1199,7 +1212,9 @@ export class Helper {
         const code = String(b.code ?? "");
         const p = /^\d{6}$/.test(code) ? this.pending.get(code) : undefined;
         if (!p) {
-          return json(404, { error: "no pairing request with that code (expired? the extension shows a new one)" });
+          return json(404, {
+            error: "no Keystand extension is waiting with that code (it shows a new one every few minutes)",
+          });
         }
         // another extension must not take over a profile's pairing (it would get its jobs, approvals included)
         const held = this.paired.find((x) => x.profile === p.profile && p.profile !== "unknown");
@@ -1683,8 +1698,8 @@ export class Helper {
       const have = this.engines.get(rt.target) ?? 1, want = Math.max(5, need);
       if (have < want) {
         return json(409, {
-          error: `this recipe needs Keystand engine ${want}, but the extension in ${rt.target} has engine ${have}. ` +
-            "Update the Keystand extension (pull the repo, then `keystand reload` or reload it in chrome://extensions).",
+          error: `this recipe needs Keystand engine ${want}, but the Keystand extension in ${rt.target} has engine ` +
+            `${have}: ${extUpdateHow(this.devExtension(rt.target))}`,
           kind: "engine",
         });
       }

@@ -92,8 +92,11 @@ Upgrade: `keystand update`, or `brew upgrade keystand`, or `npm install -g keyst
   here.
 - Drive and learn don't run through Playwright yet. Most engine 14 to 16 revoke features run only on Playwright, not on
   the Keystand extension.
-- Linux has no Playwright Extension path in `keystand setup` yet; use the Keystand extension (load unpacked).
+- Linux has no Playwright Extension path in `keystand setup` yet; use the Keystand extension (from the Chrome Web
+  Store).
 - Windows builds exist but haven't been run on real Windows hardware ([docs/windows.md](docs/windows.md)).
-- The Keystand extension is not on the Chrome Web Store yet: it is loaded unpacked from the folder the installer prints.
+- The Keystand extension is in the Chrome Web Store
+  (https://chromewebstore.google.com/detail/keystand/kjnfpkchlpgdimenlbmpjmocgojcmlid); "Load unpacked" from a checkout
+  is the developer path only.
 - Some sites can't delete their keys, only expire them: `keystand revoke` says `revoke_unsupported` there.
 - Homebrew and npm get 1.1.0 when the maintainer publishes it; until then they install an older version.

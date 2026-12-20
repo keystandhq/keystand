@@ -172,7 +172,11 @@ function renderNow(s) {
     rec: () => [title("Learning this site"), line("Make a key as usual, then save the recipe under More.")],
     incompatible: () => {
       const c = updateCards(s.update).find((x) => x.id === "incompatible");
-      return [title("Update needed", "Action needed"), line(c ? c.lines[0] : "Run keystand update in a terminal.")];
+      // one card when both apply: the update first; a run that stopped is said here, not in a second card
+      return [title("Update needed", "Action needed"), line(c ? c.lines[0] : "Run keystand update in a terminal."),
+        ...(c ? c.lines.slice(1).map((t) => line(t)) : []), ...(c ? c.cmds.map(cmdRow) : []),
+        ...(s.error ? [line("The last run stopped too. Update first, then run it again."),
+          h("div", { class: "row" }, h("button", { onclick: async () => { await send({ type: "dismiss-error" }); render(); } }, "Dismiss"))] : [])];
     },
   };
   views.update = views.ready; // ready, and the update card below says what is new

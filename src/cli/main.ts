@@ -157,6 +157,9 @@ export function parseArgs(argv: string[]): Args {
       } else if (k === "--mint") {
         // `recipe import --mint 3` takes a step index; `click <ref> --mint` is a bare switch
         if (i + 1 < argv.length && /^\d+$/.test(argv[i + 1])) v = argv[++i];
+      } else if (k === "--browser") {
+        // `setup --yes --browser extension|playwright` names the way; `add <site> --browser` is a bare switch
+        if (i + 1 < argv.length && /^(extension|keystand|playwright)$/.test(argv[i + 1])) v = argv[++i];
       } else if (VALUED.has(k)) {
         if (i + 1 >= argv.length) throw new UsageError(`${k} needs a value`);
         v = argv[++i];
@@ -568,7 +571,7 @@ usage:
   keystand adopt --from <store> [--json]   track the keys a vault holds, from their key facts (no row identity)
   keystand facts export <file> | facts import <file> [--json]   key facts + history between machines (no values)
   keystand consent [--json]             allow Keystand to automate Chrome (a human at a terminal; Playwright needs it)
-  keystand setup [--json]             once per machine: allow Keystand to use your Chrome, choose what agents may do without asking, let your coding agent run keystand (a human at a terminal)
+  keystand setup [--json] [--yes [--autonomy 1|2|3] [--browser extension|playwright]]   once per machine: allow Keystand to use your Chrome, choose what agents may do without asking and which way drives Chrome, let your coding agent run keystand (a person at a terminal, or their agent with --yes after explaining each step)
   keystand tour [deepgram|weather] [--city NAME] [--profile EMAIL] [--json] [--reset]   first run: get a first key and use it once (Deepgram says a line, WeatherAPI gives the weather); an agent gets the steps
   keystand init [path] [--yes] [--json] [--store S] [--wiring runner|env] [--apply-wiring] [--op-vault V]   (a repo or app folder)
   keystand get [--dry-run] [--json] [--new] [--account A]   (no site: every key this project needs; up is the same, for scripts)
@@ -595,8 +598,8 @@ usage:
   keystand get <site> [--to T] [--json]   reuse a working key or make a new one (.env by default)
 
 first time
-  keystand setup                  once on this computer (a person, at a terminal)
-  keystand pair <code>            connect Chrome, one of two ways: the Keystand extension (recommended), the code its popup shows
+  keystand setup                  once on this computer (a person at a terminal, or their agent: setup --yes)
+  keystand pair <code>            connect Chrome, one of two ways: the Keystand extension (recommended), the 6-digit code in its popup
   keystand pair playwright        or Microsoft's Playwright Extension (macOS, Windows): click Copy in Chrome
   keystand doctor                 is everything working? if not, what to do
 

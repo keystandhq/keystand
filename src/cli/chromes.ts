@@ -12,10 +12,31 @@ export const PW_STORE_URL = `https://chromewebstore.google.com/detail/playwright
 // Said the same way by `keystand setup`, `doctor`, `pair` (nothing paired yet) and the agent's `setup --yes`
 // (docs/browser-backend.md "The choice"). The Keystand extension is the documented default: it can only act on the sites
 // in recipes and asks for the fewest permissions. Playwright is macOS and Windows only.
-/** The website's setup steps. The Keystand extension's own Chrome Web Store address isn't written in this repo yet:
- * this page is where people find it. */
+/** The website's setup steps (both ways, step by step). */
 export const KEYSTAND_SETUP_URL = "https://keystand.dev/setup/";
-export const PAIR_EXT_CMD = "keystand pair <the 6-digit code its popup shows>";
+/** The Keystand extension in the Chrome Web Store (public; given by the maintainer 2026-12-21). An extension paired with
+ * another id is a developer copy (loaded unpacked). */
+export const KEYSTAND_EXTENSION_ID = "kjnfpkchlpgdimenlbmpjmocgojcmlid";
+export const KEYSTAND_STORE_URL = `https://chromewebstore.google.com/detail/keystand/${KEYSTAND_EXTENSION_ID}`;
+
+/** A developer's copy: KEYSTAND_DEV is set, or the paired extension's id isn't the Web Store's (loaded unpacked). */
+export function devCopy(extensionId?: string | null): boolean {
+  let dev = false;
+  try {
+    dev = !!Deno.env.get("KEYSTAND_DEV");
+  } catch { /* no env permission: not a developer run */ }
+  return dev || (!!extensionId && extensionId !== KEYSTAND_EXTENSION_ID);
+}
+
+/** How to update an extension that is older than the helper: Web Store users never hear "pull the repo". */
+export function extUpdateHow(dev: boolean): string {
+  return dev
+    ? "pull the repo, then `keystand reload` (or its reload button in chrome://extensions)"
+    : "update the Keystand extension (Chrome updates it itself; chrome://extensions > Update)";
+}
+/** The one way the extension's pairing code is described, everywhere (CLI, docs, the skill, the extension's pages). */
+export const EXT_CODE = "the 6-digit code in the Keystand extension's popup";
+export const PAIR_EXT_CMD = `keystand pair <${EXT_CODE}>`;
 export const PAIR_PW_CMD = "keystand pair playwright";
 export type ChromeWay = "keystand" | "playwright";
 
@@ -35,8 +56,8 @@ export function chromeWays(os: string): ChromeWayInfo[] {
     id: "keystand",
     name: "Keystand extension",
     why: "recommended; it can only act on the sites in recipes and has the narrowest access to Chrome",
-    short: "recommended; acts only on the sites in recipes (a few newer revoke modes need 2)",
-    get: `add it to Chrome from the Chrome Web Store (steps: ${KEYSTAND_SETUP_URL})`,
+    short: "recommended; acts only on the sites in recipes (a few sites can only delete keys with 2)",
+    get: `add it to Chrome from ${KEYSTAND_STORE_URL} (steps: ${KEYSTAND_SETUP_URL})`,
     next: PAIR_EXT_CMD,
   };
   if (os !== "darwin" && os !== "windows") return [ext];
@@ -46,7 +67,7 @@ export function chromeWays(os: string): ChromeWayInfo[] {
     name: "Playwright Extension",
     why: "Microsoft's; the token it gives can control your whole Chrome profile",
     short: "Microsoft's; its token can control your whole Chrome profile",
-    get: `add it to Chrome from ${PW_STORE_URL} (or let the pair command open that page)`,
+    get: `add it to Chrome from ${PW_STORE_URL}`,
     next: `${PAIR_PW_CMD}   (then click Copy in Chrome, or paste the token)`,
   }];
 }
@@ -70,8 +91,8 @@ export function chromeWayLines(os: string, indent = ""): string[] {
 /** One `Next:` line naming both pair commands (or the one this OS has). */
 export function pairNext(os: string): string {
   return chromeWays(os).length > 1
-    ? `${PAIR_EXT_CMD}   (Keystand extension), or ${PAIR_PW_CMD}`
-    : `${PAIR_EXT_CMD}   (get the Keystand extension: ${KEYSTAND_SETUP_URL})`;
+    ? `${PAIR_EXT_CMD}   (Keystand extension, recommended), or ${PAIR_PW_CMD}   (Playwright Extension)`
+    : `${PAIR_EXT_CMD}   (get the Keystand extension: ${KEYSTAND_STORE_URL})`;
 }
 
 export interface ChromeFound {

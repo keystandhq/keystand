@@ -13,6 +13,7 @@
 // the rest wait for the human) or needs_human (none can start). Exit 0 for ok and partly_ready, 2 needs_human,
 // 1 error: an agent reads exit 0 as "start the startNow sites" and still relays you_first and beforeYouStart.
 // deno-lint-ignore-file no-explicit-any
+import { pairNext } from "./chromes.ts";
 import * as fs from "../core/fs.ts";
 import { join, resolve } from "../core/path.ts";
 import { dumps } from "../core/pyjson.ts";
@@ -500,7 +501,7 @@ export async function buildPlan(inputs: string[], d: PlanData): Promise<Obj> {
     } else if (!live.length && !d.playwright) {
       items.set("pair", {
         id: "pair",
-        text: "Pair Chrome: keystand pair playwright (already paired? open Chrome)",
+        text: `Pair Chrome: ${pairNext(Deno.build.os)} (already paired? open Chrome)`,
         blocking: true,
         order: 0,
         sites: minting.map((x) => x.site!),
@@ -511,8 +512,12 @@ export async function buildPlan(inputs: string[], d: PlanData): Promise<Obj> {
     if (n("popup")) {
       items.set("mint_popup", {
         id: "mint_popup",
-        text: `Approve ${n("popup")} new key${n("popup") > 1 ? "s" : ""} in the Keystand popup when it asks ` +
-          "(or let agents make keys without asking: keystand settings set mint_approval trusted)",
+        text: d.playwright && !live.length
+          ? `Type yes at the terminal for ${n("popup")} new key${n("popup") > 1 ? "s" : ""} (the Playwright way has ` +
+            "no popup; an agent's keystand get --yes is that yes) (or let agents make keys without asking: " +
+            "keystand settings set mint_approval trusted)"
+          : `Approve ${n("popup")} new key${n("popup") > 1 ? "s" : ""} in the Keystand popup when it asks ` +
+            "(or let agents make keys without asking: keystand settings set mint_approval trusted)",
         blocking: false,
         order: 6,
         sites: minting.filter((_, i) => pols[i] === "popup").map((x) => x.site!),

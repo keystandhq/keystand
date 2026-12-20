@@ -120,7 +120,7 @@ Deno.test(
     assertEquals(asked, [], "nothing asked");
     const row = await terminalConsent(home);
     assertEquals([row?.profile, row?.version, row?.answeredBy], [TERMINAL_PROFILE, TERMINAL_VERSION, "agent"]);
-    const first = out.findIndex((l) => l.includes("first tell them"));
+    const first = out.findIndex((l) => l.includes("so you are answering for the user"));
     const doneAt = out.findIndex((l) => l.includes("answered by your agent"));
     assert(first >= 0 && doneAt > first, out.join("\n"));
     // again: nothing more is recorded

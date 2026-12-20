@@ -82,7 +82,10 @@ export const REF: Record<string, Ref> = {
         "--creator",
         "Cloudflare, step 1, once per Cloudflare login: make Keystand's token creator in your browser (named `ks-cf-1`, `ks-cf-2`, ...), kept in the project's stores as `CLOUDFLARE_TOKEN_CREATOR`.",
       ],
-      ["--paste", "With `--creator`: give a token creator you made yourself at a hidden prompt instead of the browser. A real terminal only."],
+      [
+        "--paste",
+        "With `--creator`: give a token creator you made yourself at a hidden prompt instead of the browser. A real terminal only.",
+      ],
       ["--label L", "Use the key with this name; if there is none, make one with this name."],
       ["--id ID", "Use exactly this key (id or unique prefix from `keystand list`). Never makes a key."],
       [
@@ -410,17 +413,34 @@ export const REF: Record<string, Ref> = {
   setup: {
     group: "init",
     summary:
-      "Once per machine: allow Keystand to use your Chrome, choose what agents may do without asking, and let Claude Code run `keystand` without a prompt each time. Then pair Chrome with `keystand pair playwright`.",
+      "Once per machine: allow Keystand to use your Chrome, choose what agents may do without asking, and let Claude Code run `keystand` without a prompt each time. Then pair Chrome one of two ways: the Keystand extension (recommended), `keystand pair <code>` with the 6-digit code in the Keystand extension's popup, or the Playwright Extension, `keystand pair playwright`.",
     about:
       "Up to three questions, and only the ones still open: allow Keystand to use your Chrome (Enter for yes), how much it may do without asking (Enter for everything, 2 or 3 for less), and Claude Code. For Claude Code, if you press Enter for yes, it adds exactly `Bash(keystand:*)` to `permissions.allow` in `~/.claude/settings.json` (or `.claude/settings.json` in this repo), keeps everything else in the file and saves a copy as `settings.json.keystand-bak` first. Loosening a setting still needs a typed yes at a terminal, mint and revoke approvals still apply, and no command shows an agent a key. If you ask your own agent to run setup for you, it explains each question first and then answers for you. Claude Code still asks when `keystand` is chained, piped or inside `$(...)`. Other agents (Cursor, Codex CLI, Gemini CLI) get a pointer to their own allowlist docs; Keystand doesn't edit them.",
-    flags: [["--json", "Report where this machine stands (and the snippet to add by hand). Changes nothing."]],
+    flags: [
+      ["--json", "Report where this machine stands (and the snippet to add by hand). Changes nothing."],
+      [
+        "--yes",
+        "Without a terminal: the user's own agent answers for them, after explaining each step (the checklist is printed first).",
+      ],
+      ["--autonomy 1|2|3", "With --yes: the user's answer to how much Keystand does without asking (default 1)."],
+      [
+        "--browser extension|playwright",
+        "With --yes: the user's answer to which way drives Chrome (default extension, the Keystand extension; playwright is macOS and Windows only). Pairing stays the user's own step.",
+      ],
+    ],
     examples: [["keystand setup"], [
       "keystand setup --json",
       "for an agent: changes nothing, exits 2 while something is left",
+    ], [
+      "keystand setup --yes --autonomy 1 --browser playwright",
+      "the user's agent, after explaining each step and asking the user",
     ]],
     exit: [
-      ["0", "Done (or nothing left to do)."],
-      ["2", "Run without a terminal and something is left for you: nothing changed."],
+      ["0", "Done, nothing left to do, or only pairing Chrome is left (your own step)."],
+      [
+        "2",
+        "Something is left (Keystand isn't running, no consent), or run without a terminal and without --yes: nothing changed.",
+      ],
       ["1", "Error."],
     ],
     related: ["init", "settings", "doctor"],

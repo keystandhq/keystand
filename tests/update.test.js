@@ -68,18 +68,20 @@ const V = (o = {}) => ({
 
 // ------------------------------------------------------------------ the toolbar
 
-test("toolbar: incompatible ranks above ready, below an error, a run and a human step; update only replaces ready", async () => {
+test("toolbar: incompatible ranks above ready and an old error, below a run and a human step; update only replaces ready", async () => {
   const b = load();
   await settle();
   const st = (f) => b.fn("toolbarState")({ consent: true, next: true, paired: true, runs: 0, ...f }).state;
   assert.strictEqual(st({ update: "update" }), "update");
   assert.strictEqual(st({ update: "incompatible" }), "incompatible");
   assert.strictEqual(st({ update: null }), "ready");
-  // never masks a human step, a run, setup, pairing, an error or consent
+  // never masks a human step, a run, setup, pairing or consent
   assert.strictEqual(st({ update: "incompatible", human: "LOGIN" }), "you");
   assert.strictEqual(st({ update: "update", approvals: 1 }), "you");
   assert.strictEqual(st({ update: "incompatible", runs: 1 }), "working");
-  assert.strictEqual(st({ update: "incompatible", error: { kind: "no-key" } }), "error");
+  // one clear card: an update needed beats the old "Stopped" one (the card says the last run stopped too)
+  assert.strictEqual(st({ update: "incompatible", error: { kind: "no-key" } }), "incompatible");
+  assert.strictEqual(st({ update: "update", error: { kind: "no-key" } }), "error");
   assert.strictEqual(st({ update: "update", next: false }), "setup");
   assert.strictEqual(st({ update: "update", paired: false }), "pair");
   assert.strictEqual(st({ update: "update", recording: true }), "rec");
