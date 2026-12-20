@@ -18,6 +18,7 @@ import { findKeyRow, nameDrawn } from "./row_finder.ts";
 import { tagNamed } from "./name_of.ts";
 import { captchaShown, needsLogin, type PwLocator, type PwPage } from "./run.ts";
 import { cleanEmailConfirm } from "../core/recipe/email_confirm.ts";
+import { type ChatClosePage, closeChatMessenger } from "./chat_close.ts";
 import { openViaProblem } from "../core/recipe/open_via.ts";
 import { findPanel, markPanelBefore } from "./panel_page.ts";
 import { pressOpenVia } from "./open_via.ts";
@@ -886,6 +887,8 @@ async function runRevokeInner(
       if (await c.count()) emptyCanProve = alone = false;
     }
     if (alone) await data?.before();
+    // an open Intercom messenger over the rows (Currents, a new account) is closed by its own launcher before our press
+    await closeChatMessenger(page as unknown as ChatClosePage);
     const pressedOn = listPageOf(page.url());
     if (await pressRevokesMany(btn)) {
       return { status: "refused", reason: "the row control revokes more than one key; nothing was pressed" };
