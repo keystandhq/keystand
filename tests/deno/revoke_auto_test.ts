@@ -416,6 +416,13 @@ const CASES: Case[] = [
     result: "error:step-failed:opener-not-found",
   },
   {
+    name: 'proof: a design system whose real buttons carry a "skeleton" class (Bitrise) is not a page still loading',
+    body: `<button class="button skeleton">Set up</button><button class="button skeleton">New token</button>` +
+      table(ours(DEL)),
+    presses: ["click button.del:Delete@ours", "click button#cf:Delete"],
+    result: ok,
+  },
+  {
     name: 'proof: a reload that draws a keys page with no row and no "empty" words proves nothing: pressed, unverified',
     body: table(ours(DEL)),
     o: { after: "bare" },

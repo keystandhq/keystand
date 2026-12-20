@@ -404,7 +404,7 @@ export function pageLook(a: { ours: string[] }): {
   const text = document.body?.innerText ?? "";
   const loading = /\bloading\b/i.test(text) ||
     Array.from(document.querySelectorAll(
-      "[aria-busy=true], [role=progressbar], [class*=spinner i], [class*=skeleton i], [class*=loading i]",
+      "[aria-busy=true], [role=progressbar], [class*=spinner i], [class*=skeleton i]:not(button):not(a[href]):not([role=button]), [class*=loading i]",
     )).some(shown);
   const root = document.querySelector("main, [role=main]") ?? document.body;
   const rootText = ((root as HTMLElement | null)?.innerText ?? "").toLowerCase();

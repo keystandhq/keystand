@@ -183,7 +183,7 @@ export async function emptyListShown(page: RowsPage): Promise<boolean> {
       const words = (e: Element) => ((e as HTMLElement).innerText || "").replace(/\s+/g, " ").trim();
       const all = Array.from(document.body.querySelectorAll("*")).filter((e) => shown(e) && !e.closest(skip));
       const busy =
-        '[aria-busy="true"], [role=progressbar]:not([aria-valuenow]), [class*=skeleton i], [class*=spinner i], [class*=animate-pulse], [class*=animate-spin]';
+        '[aria-busy="true"], [role=progressbar]:not([aria-valuenow]), [class*=skeleton i]:not(button):not(a[href]):not([role=button]), [class*=spinner i], [class*=animate-pulse], [class*=animate-spin]';
       if (all.some((e) => e.matches(busy))) return false;
       const page = words(document.body);
       if (

@@ -1616,7 +1616,7 @@ async function stillLoading(page: PwPage): Promise<boolean> {
     /\bloading\b/i.test(document.body?.innerText ?? "") ||
     Array.from(
       document.querySelectorAll<HTMLElement>(
-        "[aria-busy=true], [role=progressbar], [class*=spinner i], [class*=skeleton i], [class*=loading i]",
+        "[aria-busy=true], [role=progressbar], [class*=spinner i], [class*=skeleton i]:not(button):not(a[href]):not([role=button]), [class*=loading i]",
       ),
     ).some((e) => e.getClientRects().length > 0)
   ).catch(() => true);
@@ -1968,7 +1968,7 @@ async function drawnEmptyLook(page: PwPage): Promise<boolean> {
     if (
       /\bloading\b/i.test(document.body?.innerText ?? "") ||
       Array.from(document.querySelectorAll(
-        "[aria-busy=true], [role=progressbar], [class*=spinner i], [class*=skeleton i], [class*=loading i]",
+        "[aria-busy=true], [role=progressbar], [class*=spinner i], [class*=skeleton i]:not(button):not(a[href]):not([role=button]), [class*=loading i]",
       )).some(shown)
     ) return false;
     const root = document.querySelector("main, [role=main]") ?? document.body;
