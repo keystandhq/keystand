@@ -62,6 +62,14 @@ export const TARGETS: [string, string, string[], string | null][] = [
     "markMasked",
     "openViaSteps",
     "openViaProblem",
+    "pinInlinePage",
+    "inlineConfirmPage",
+    "overlayConfirmPage",
+    "markDialogsPage",
+    "expirePage",
+    "OVERLAY_CONFIRM",
+    "overlayAllowed",
+    "revokesMany",
   ], "KR6"],
 ];
 
