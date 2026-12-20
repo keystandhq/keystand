@@ -130,9 +130,10 @@ Deno.test("report: update available, required, and which side of the pair is too
     versionReport({ ...base, cli: "0.3.0", extension: { version: "0.9.0", engine: 9 } }).incompatible,
     "extension-old",
   );
+  // a newer extension engine with an older helper is no reason to update: the helper sends only jobs it knows
   assertEquals(
     versionReport({ ...base, cli: "0.3.0", extension: { version: "1.0.1", engine: 10 } }).incompatible,
-    "helper-old",
+    null,
   );
   assertEquals(
     versionReport({ ...base, cli: "0.2.0", extension: { version: "1.0.1", engine: 8 } }).incompatible,

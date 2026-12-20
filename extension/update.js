@@ -31,13 +31,24 @@ const updSide = (s) => {
     required: o.required === true };
 };
 
+/** Which side is too old. An older helper (before engine 20) also said "helper-old" when this extension's engine was
+ * merely above its own: that is no reason to update (the helper sends only jobs it knows, and each engine only adds), so
+ * "helper-old" counts only when the CLI is below the feed's minCli (cli.required). */
+function pairVerdict(v) {
+  const said = ["extension-old", "helper-old", "both"].includes(v.incompatible) ? v.incompatible : null;
+  const cliRequired = !!(v.cli && v.cli.required === true);
+  if (said === "helper-old") return cliRequired ? "helper-old" : null;
+  if (said === "both") return cliRequired ? "both" : "extension-old";
+  return said;
+}
+
 /** The helper's /ext/version answer, cleaned: anything unexpected becomes unknown (null / false). */
 function cleanVersions(v) {
   if (!v || typeof v !== "object" || v.schema !== "keystand.versions/1") return null;
   return {
     cli: updSide(v.cli),
     extension: updSide(v.extension),
-    incompatible: ["extension-old", "helper-old", "both"].includes(v.incompatible) ? v.incompatible : null,
+    incompatible: pairVerdict(v),
     command: UPDATE_COMMANDS_KNOWN.includes(v.command) ? v.command : null,
     restart: "After upgrading, restart the helper: run keystand stop, then keystand start.",
   };

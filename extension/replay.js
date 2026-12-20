@@ -1045,15 +1045,25 @@ var KR6 = (() => {
   function pickGmailRow(rows, o) {
     const list = Array.isArray(rows) ? rows : [];
     const from = String(o.from ?? "").trim().toLowerCase();
-    const i = from ? list.findIndex((r) => senderMatches(r?.email, from)) : list.length ? 0 : -1;
-    if (i < 0) return -1;
-    const at = list[i].at;
+    if (!from) return -1;
     const now = typeof o.now === "number" ? o.now : Date.now();
     const since = numInRange(o.sinceMinutes, 1, 120, 15);
-    if (typeof at === "number" && Number.isFinite(at) && (at < now - (since + 1) * 6e4 || at > now + 5 * 6e4)) {
-      return -1;
-    }
-    return i;
+    const floor = typeof o.after === "number" && o.after > 0 ? Math.floor(o.after / 6e4) * 6e4 : -Infinity;
+    const who = (r) => Array.isArray(r?.emails) && r.emails.length ? r.emails : r?.email ? [
+      r.email
+    ] : [];
+    const senders = /* @__PURE__ */ new Set();
+    let best = -1;
+    list.forEach((r, i) => {
+      const at = r?.at;
+      if (typeof at !== "number" || !Number.isFinite(at)) return;
+      if (at < floor || now - at > since * 6e4 || at > now + 5 * 6e4) return;
+      const es = who(r);
+      if (!es.length || !es.every((e) => senderMatches(e, from))) return;
+      for (const e of es) senders.add(String(e).toLowerCase());
+      if (best < 0 || at > list[best].at) best = i;
+    });
+    return senders.size > 1 ? -1 : best;
   }
   function substituteCode(value, code) {
     return String(value).replace(/\{code\}/g, code);
@@ -1062,6 +1072,7 @@ var KR6 = (() => {
     const rows = [];
     for (const tr of Array.from(document.querySelectorAll("tr.zA"))) {
       const em = tr.querySelector(".yW span[email]") || tr.querySelector("span[email]");
+      const all = Array.from(tr.querySelectorAll(".yW span[email]")).map((x) => String(x.getAttribute("email") || "")).filter(Boolean);
       const parts = [];
       const walk = (n, depth) => {
         if (depth > 30 || parts.length > 400) return;
@@ -1083,6 +1094,7 @@ var KR6 = (() => {
       if (text) {
         rows.push({
           email: em && em.getAttribute ? String(em.getAttribute("email") || "") : "",
+          emails: all,
           text,
           at,
           thread: /^[0-9a-f]{8,24}$/i.test(tid) ? tid : ""

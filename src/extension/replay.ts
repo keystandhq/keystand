@@ -397,25 +397,35 @@ export function senderMatches(email: unknown, from: unknown): boolean {
   return host === f || host.endsWith("." + f);
 }
 
-/** The search row to read: the first (newest) row from `from`, if it is within the last `sinceMinutes`
- *  (a row with no readable date passes: Gmail's after: search already bounded it). -1 when there is none:
- *  never an older message from the sender, never a message from anyone else. Pure. */
+/** The search row to read, as strictly as the Playwright runner's reader (tools/pw_gmail.ts codeFromRows; the drift test
+ *  is tests/deno/mail_drift_test.ts): only rows with a readable date inside the last `sinceMinutes`, not older than
+ *  `after` (the request's own time, epoch ms; Gmail's dates are whole minutes, so that minute counts) when given, and
+ *  whose EVERY participant (a thread's replies too) is the sender. Two different matching sender addresses are
+ *  ambiguous: none. The newest such row, else -1: never an older message, never anyone else's. Pure. */
 export function pickGmailRow(
-  rows: { email?: string; text?: string; at?: number | null }[],
-  o: { from?: string; sinceMinutes?: number; now?: number },
+  rows: { email?: string; emails?: string[]; text?: string; at?: number | null }[],
+  o: { from?: string; sinceMinutes?: number; now?: number; after?: number | null },
 ): number {
   const list = Array.isArray(rows) ? rows : [];
   const from = String(o.from ?? "").trim().toLowerCase();
-  const i = from ? list.findIndex((r) => senderMatches(r?.email, from)) : (list.length ? 0 : -1);
-  if (i < 0) return -1;
-  const at = list[i].at;
+  if (!from) return -1; // a recipe names its sender; without one nothing is read
   const now = typeof o.now === "number" ? o.now : Date.now();
   const since = numInRange(o.sinceMinutes, 1, 120, 15);
-  // the list shows minutes only: one minute of slack on the old side
-  if (typeof at === "number" && Number.isFinite(at) && (at < now - (since + 1) * 60000 || at > now + 5 * 60000)) {
-    return -1;
-  }
-  return i;
+  const floor = typeof o.after === "number" && o.after > 0 ? Math.floor(o.after / 60_000) * 60_000 : -Infinity;
+  const who = (r: { email?: string; emails?: string[] }) =>
+    Array.isArray(r?.emails) && r.emails.length ? r.emails : r?.email ? [r.email] : [];
+  const senders = new Set<string>();
+  let best = -1;
+  list.forEach((r, i) => {
+    const at = r?.at;
+    if (typeof at !== "number" || !Number.isFinite(at)) return; // an undated row is not trusted
+    if (at < floor || now - at > since * 60_000 || at > now + 5 * 60_000) return;
+    const es = who(r);
+    if (!es.length || !es.every((e) => senderMatches(e, from))) return;
+    for (const e of es) senders.add(String(e).toLowerCase());
+    if (best < 0 || at > (list[best].at as number)) best = i;
+  });
+  return senders.size > 1 ? -1 : best;
 }
 
 /** {code} -> the fetched code (the fill value in the recipe). Pure. */
@@ -428,13 +438,16 @@ export function substituteCode(value: string, code: string): string {
  *  Uses textContent, not innerText: a background tab may never be painted, and layout-dependent
  *  innerText comes back empty while the DOM is fully populated. */
 export function gmailSearchRows(_arg: null): {
-  rows: { email: string; text: string; at: number | null; thread: string }[];
+  rows: { email: string; emails: string[]; text: string; at: number | null; thread: string }[];
   signedIn: boolean;
   probe?: string;
 } {
-  const rows: { email: string; text: string; at: number | null; thread: string }[] = [];
+  const rows: { email: string; emails: string[]; text: string; at: number | null; thread: string }[] = [];
   for (const tr of Array.from(document.querySelectorAll("tr.zA")) as HTMLElement[]) {
     const em = tr.querySelector(".yW span[email]") || tr.querySelector("span[email]");
+    // every participant of the row (a thread's replies too): pickGmailRow reads a row only when all are the sender
+    const all = Array.from(tr.querySelectorAll(".yW span[email]")).map((x) => String(x.getAttribute("email") || ""))
+      .filter(Boolean);
     // text nodes joined with spaces: the snippet's code isn't glued to the time in the next cell
     const parts: string[] = [];
     const walk = (n: Node, depth: number): void => {
@@ -456,6 +469,7 @@ export function gmailSearchRows(_arg: null): {
     if (text) {
       rows.push({
         email: em && em.getAttribute ? String(em.getAttribute("email") || "") : "",
+        emails: all,
         text,
         at,
         thread: /^[0-9a-f]{8,24}$/i.test(tid) ? tid : "",

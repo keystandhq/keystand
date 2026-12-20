@@ -87,7 +87,10 @@ async function profileEmail() {
   } catch (_) { return null; }
 }
 
-// Runs in the page: which account is this? (first email shown on the page)
+// Runs in the page: which account is this? The recipe's own "who am I" endpoint, else the site's auth SDK (Clerk,
+// Firebase). An address merely SHOWN on the page (a support@ footer, a teammate) is read only when the recipe points at
+// the page that shows the account (`account.page`, passed here as {page}): a real run recorded a site's support address
+// as the account (2026-12-21). With nothing here, the caller uses the Chrome profile's own signed-in identity.
 function pageAccount(spec) {
   const EMAIL = /[\w.+-]+@[\w-]+(\.[\w-]+)+/;
   // 1) The site's own "who am I" endpoint, called with the user's session (same origin). Only the named field is kept.
@@ -122,7 +125,8 @@ function pageAccount(spec) {
       };
     } catch (_) { res(null); }
   });
-  // 3) An email shown on the page, or hidden in an avatar's title/aria-label/alt.
+  // 3) only on the recipe's account page: an email shown there, or hidden in an avatar's title/aria-label/alt.
+  if (!(spec && spec.page)) return viaFirebase();
   const m = document.body.innerText.match(EMAIL);
   if (m) return m[0];
   for (const el of document.querySelectorAll("[title], [aria-label], img[alt], [data-email]")) {
@@ -1218,7 +1222,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       const waitFrom = Date.now();
       const facts = (mail) => ({ pressed: !!sentAt, captcha: "not-seen", seconds: Math.round((Date.now() - waitFrom) / 1000), mail });
       const from = cfg.emailCode && cfg.emailCode.from;
-      const out = from ? await gmailFetch({ from, since: cfg.emailCode.since || 10, want: "code", domains }, {}, tabId).catch(() => null) : null;
+      const out = from ? await gmailFetch({ from, since: cfg.emailCode.since || 10, want: "code", domains, after: sentAt || waitFrom - 60000 }, {}, tabId).catch(() => null) : null;
       traceAdd(tr, "mailMs", Date.now() - waitFrom);
       if (out && out.code) { code = out.code; continue; }
       // No sender named, or the named one showed no code: find it, only among messages after this run's own
@@ -2002,6 +2006,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
   // keeps it with the row (on the recipe's domains, no query) so a revoke opens the same list.
   const listUrl = after ? await chrome.tabs.get(tab.id).then((x) => x.url).catch(() => null) : null;
   if (!account) account = await readAccount(tab.id, recipe).catch(() => null);
+  if (!account) account = await profileEmail(); // the Chrome profile's own signed-in identity, never a page's address
   // Every masked display on the page afterwards (not secrets: the site shows them), so the helper can
   // tell whether our row's display is unique when the site has no non-key-like row ID.
   const rowDisplays = after ? after.rows.map((r) => r.display).filter(Boolean) : [];
@@ -2118,7 +2123,9 @@ async function gmailFetch(op, where = {}, intoTab = null) {
       throw new RunError("no-email", `No message in the inbox${op.from ? ` from "${op.from}"` : ""} in the last ${op.since || 15} min (${seen})`, where);
     }
     // the newest row from the sender, inside the window (never an older one, never anyone else's)
-    const pick = KR6.pickGmailRow(rows, { from, sinceMinutes: op.since });
+    // as strict as the Playwright runner (tests/deno/mail_drift_test.ts): dated rows only, none older than the request
+    // (op.after), every participant the sender, and two matching senders are ambiguous
+    const pick = KR6.pickGmailRow(rows, { from, sinceMinutes: op.since, after: typeof op.after === "number" ? op.after : null });
     if (pick < 0) {
       throw new RunError("no-email", `No message${op.from ? ` from "${op.from}"` : ""} in the last ${op.since || 15} min among ${rows.length} recent row(s)`, where);
     }
@@ -2195,6 +2202,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
   const fromResponse = read.from === "response" && onDomain(read.urlPrefix, domains);
   const nonce = crypto.randomUUID().replace(/-/g, "");
   let found = null, account = null, preMint = null, code = null, mintPage = null;
+  let mailAfter = Date.now(); // emailed codes and links: mail must be newer than this (moves on after each read)
   const parts = KR6.keyPartsOf(recipe); // engine 20: a two-part key (null for every other recipe)
   let idPart = null, idsBefore = null;
   const befores = new Map(); // page -> the key list seen there before the mint
@@ -2209,7 +2217,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
     if (op.kind === "skip") continue;
     if (op.kind === "gmailCode") { // fetch the emailed code (typed later via {code}) or open the emailed link
       if (!String(op.from || "").trim()) throw new RunError("bad-recipe", "This recipe reads an email without naming who sends it; nothing was read", where);
-      let gop = { ...op, domains };
+      let gop = { ...op, domains, after: mailAfter }; // mail newer than the run's start, then than the last code read
       if (op.want === "link") { // an emailed link is opened only on the recipe's own domains
         const hosts = op.hosts && op.hosts.length ? op.hosts.filter((h) => domains.some((d) => h === d || (String(h).endsWith("." + d) && !multiTenant(d)))) : domains;
         if (!hosts.length) throw new RunError("off-domain", "This recipe would open an emailed link off its own domains; nothing was read", where);
@@ -2217,6 +2225,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
       }
       const g0 = Date.now();
       const out = await gmailFetch(gop, where, tab.id);
+      mailAfter = g0; // a later code step wants mail newer than this one's request (as the Playwright runner)
       traceAdd(tr, "mailMs", Date.now() - g0);
       if (op.want === "link") { // the link may bounce through a mailer before it lands on the site
         const ok = await retry(async () => {
@@ -2354,6 +2363,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
   // keeps it with the row (on the recipe's domains, no query) so a revoke opens the same list.
   const listUrl = after ? await chrome.tabs.get(tab.id).then((x) => x.url).catch(() => null) : null;
   if (!account) account = await readAccount(tab.id, recipe).catch(() => null);
+  if (!account) account = await profileEmail(); // the Chrome profile's own signed-in identity, never a page's address
   const rowDisplays = after ? after.rows.map((r) => r.display).filter(Boolean) : [];
   // Tab hygiene (native): a successful run closes its own job tab — the recipe's tidy-up step already
   // dismissed the reveal and the key is stored. A failed run keeps the tab: the CLI's "finish by hand"
@@ -2438,7 +2448,7 @@ async function readAccount(tabId, recipe) {
     await chrome.tabs.update(tabId, { url: spec.page });
     await sleep(400);
     await waitLoaded(tabId);
-    const r = await retry(async () => { const a = await inPage(tabId, pageAccount, null); return a ? { ok: true, a } : null; }, 6000);
+    const r = await retry(async () => { const a = await inPage(tabId, pageAccount, { page: spec.page }); return a ? { ok: true, a } : null; }, 6000);
     return r ? r.a : null;
   }
   return inPage(tabId, pageAccount, spec).catch(() => null);

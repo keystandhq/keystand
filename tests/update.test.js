@@ -164,12 +164,27 @@ test("card: an incompatible pair says which side to update, in one sentence", ()
   assert.deepStrictEqual(ext.map((c) => c.id), ["incompatible", "extension"]);
   assert.strictEqual(ext[0].lines[0], "This extension is older than your Keystand CLI: update the extension.");
   assert.deepStrictEqual(ext[1].cmds, ["git pull", "keystand reload"]);
-  const cli = plain(U.updateCards({ versions: V({ incompatible: "helper-old" }), current: "1.0.0" }));
+  const cli = plain(U.updateCards({ versions: V({ incompatible: "helper-old", cli: { current: "0.2.0", latest: "0.3.0", required: true } }), current: "1.0.0" }));
   assert.deepStrictEqual(cli.map((c) => c.id), ["incompatible", "cli"]);
   assert.strictEqual(cli[0].lines[0], "Your Keystand CLI is older than this extension: update the CLI.");
   assert.deepStrictEqual(cli[1].cmds, ["brew upgrade keystand"]);
-  const both = plain(U.updateCards({ versions: V({ incompatible: "both" }), current: "1.0.0", packed: true }));
+  const both = plain(U.updateCards({ versions: V({ incompatible: "both", cli: { current: "0.2.0", latest: "0.3.0", required: true } }), current: "1.0.0", packed: true }));
   assert.deepStrictEqual(both.map((c) => c.id), ["incompatible", "extension", "cli"]);
+});
+
+test("card: an older helper's 'helper-old' for a mere engine gap (CLI not below minCli) shows no update needed", () => {
+  // helpers before engine 20 said helper-old whenever the extension's engine was above theirs; that helper still runs
+  // every job it sends, so nothing is shown and the toolbar says nothing either
+  const v = V({ incompatible: "helper-old", cli: { current: "0.3.0", latest: "0.3.0", required: false } });
+  assert.deepStrictEqual(plain(U.updateCards({ versions: v, current: "1.0.0" })), []);
+  assert.strictEqual(U.updateFact(v, null, "1.0.0"), null);
+  const both = V({ incompatible: "both", cli: { current: "0.3.0", latest: "0.3.0", required: false } });
+  assert.deepStrictEqual(plain(U.updateCards({ versions: both, current: "1.0.0", packed: true })).map((c) => c.id), ["incompatible", "extension"]);
+});
+
+test("popup: fill flattens nested card arrays (no '[object HTMLDivElement]' text)", () => {
+  const js = fs.readFileSync(path.join(EXT, "popup.js"), "utf8");
+  assert.ok(/kids\.flat\(Infinity\)/.test(js), "fill flattens every level");
 });
 
 test("popup: loads update.js and renders the cards with the existing card, pill and cmd styles", () => {

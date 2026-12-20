@@ -139,3 +139,51 @@ test("regenerate rotation: the recipe's nativeConfirm is armed on the mint click
   await handleJob(getJob({ ...recipe, regenerating: undefined })).catch(() => null);
   assert.deepStrictEqual(seen, [[]]);
 });
+
+// ---- 2026-12-21 real extension run: Shadeform's key was made but never read (no prefix, the key in the created-key
+// dialog beside an attribute that also looks like a key); Playwright's rule (shown text, page-wide, exactly one) reads it
+test("no-prefix read: a created-key dialog whose attribute also looks key-like still yields the one shown key", async () => {
+  const KEY = "a1b2c3d4" + "e5f6a7b8" + "c9d0e1f2" + "a3b4c5d6";
+  mini.install(["body", ["main", ["button", { id: "open" }, "Create API Key"]], ["div", { id: "portal" }]], { url: URL_ });
+  let pressed = 0;
+  document.querySelector("#open").addEventListener("click", () => {
+    const d = mini.build(["div", { role: "dialog" }, ["input", { id: "nm", placeholder: "Enter API key name" }], ["button", { id: "mk" }, "Create"]]);
+    d.querySelector("#mk").addEventListener("click", () => {
+      pressed++;
+      d.remove();
+      document.querySelector("#portal").append(mini.build(["div", { role: "dialog", "data-request-id": "req0" + "9f8e7d6c5b4a3f2e1d0c9b8a" },
+        ["p", "Copy your key now"], ["code", KEY], ["button", "I've Saved It"]]));
+    });
+    document.querySelector("#portal").append(d);
+  });
+  const recipe = { site: "example", domains: ["example.com"], startUrl: URL_, keysPage: URL_,
+    steps: [{ action: "click", text: "Create API Key" }, { action: "fill", selector: "#nm", value: "{label}" },
+      { action: "click", selector: "#mk", text: "Create", mints: true }, { action: "readKey", selector: null }] };
+  const r = await handleJob(getJob(recipe));
+  assert.strictEqual(pressed, 1, "one create press");
+  assert.ok(r.key === KEY, "the shown key, not the attribute");
+});
+
+test("no-prefix read: two shown key-like values stay unread (never a guess)", async () => {
+  mini.install(["body", ["main", ["button", { id: "mk" }, "Create"]], ["div", { id: "portal" }]], { url: URL_ });
+  document.querySelector("#mk").addEventListener("click", () => {
+    document.querySelector("#portal").append(mini.build(["div", { role: "dialog" },
+      ["code", "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"], ["code", "f6e5d4c3b2a1f6e5d4c3b2a1f6e5d4c3"]]));
+  });
+  const recipe = { site: "example", domains: ["example.com"], startUrl: URL_, keysPage: URL_,
+    steps: [{ action: "click", selector: "#mk", text: "Create", mints: true }, { action: "readKey", selector: null }] };
+  assert.notStrictEqual(await kind(handleJob(getJob(recipe))), "ok");
+});
+
+test("account: a support address shown on the page is never the account; the Chrome profile's identity is", async () => {
+  const prev = chrome.identity.getProfileUserInfo;
+  chrome.identity.getProfileUserInfo = async () => ({ email: "me@example.com" });
+  try {
+    tokensPage();
+    document.querySelector("main").append(mini.build(["footer", "Questions? support@example.org"]));
+    const r = await handleJob(getJob(twoPartRecipe()));
+    assert.strictEqual(r.account, "me@example.com");
+  } finally {
+    chrome.identity.getProfileUserInfo = prev;
+  }
+});

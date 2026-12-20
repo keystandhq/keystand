@@ -15,6 +15,7 @@ class Node_ {
 class TextNode extends Node_ {
   constructor(t) { super(); this.data = String(t); this.nodeType = 3; }
   get textContent() { return this.data; }
+  get nodeValue() { return this.data; }
 }
 
 class Element extends Node_ {
