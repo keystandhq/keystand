@@ -97,6 +97,8 @@ const RECIPES = path.join(__dirname, "..", "recipes");
 const MOCK_GAPS = {
   aiand:
     "optional setup steps (Skip Remaining Setup, the storage Continue, organization) and the Inference API Terms box and I agree before the create dialog; the mock draws no such screens or dialog (the real run on 1.0.64 covers it)",
+  dovetail:
+    "optional workspace setup (name, role, team and referral selects, solutions, role question) and the /auth/workspaces chooser link before Create key; the mock draws no such screens, so the v2 replay's optional steps press decoys (the real run on 1.0.65 covers it)",
   camb:
     "the Name field is found inside the create dialog ([role=dialog] input[name=api-key-name]) that the opener draws; the mock builds no dialog, so the fill sees only a decoy (the real run on 1.0.62 covers it)",
   currents:
