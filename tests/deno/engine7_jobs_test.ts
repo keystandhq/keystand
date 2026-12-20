@@ -471,7 +471,9 @@ fakeTest(
       const sites = [...new Set([...ENGINE7, "deepgram"])].filter((s) =>
         !RECIPES[s].apiMint && !RECIPES[s].steps?.[0]?.mints && RECIPES[s].kind !== "api" &&
         // a recipe that picks the user's own org/project ({scope:NAME}) needs --scope; scope.ts has its own tests
-        !JSON.stringify(RECIPES[s].steps).includes("{scope:")
+        !JSON.stringify(RECIPES[s].steps).includes("{scope:") &&
+        // a two-part key (id + secret) is made only through Playwright: the route refuses it before queueing (409)
+        !RECIPES[s].keyParts
       );
       // the get-job context is checked against the Python build's answers above
       const want: Obj[] = [];
