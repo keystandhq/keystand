@@ -63,10 +63,10 @@ test("welcome.html carries the sh command (a page that never runs the script is 
   assert.ok(html.includes(SH) && html.includes('id="install-label"'));
 });
 
-test("the agent prompt asks the human for the two steps only they can do, then pair, then the tour (UX review 8)", () => {
+test("the agent prompt has the agent explain setup, asks the human for the two steps only they can do, then pair, then the tour (UX review 8)", () => {
   for (const nav of [{ platform: "MacIntel", userAgent: "" }, { platform: "Win32", userAgent: "Windows NT" }]) {
     const t = page(nav).els["agent-text"].textContent;
-    const order = ["run ", "Allow automation", "pair code", "keystand pair", "keystand tour", "only I can change settings"];
+    const order = ["run ", "keystand setup", "explain each step", "Allow automation", "6-digit code", "keystand pair", "keystand tour"];
     let last = -1;
     for (const s of order) {
       const i = t.indexOf(s, last + 1);
