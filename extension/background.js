@@ -666,6 +666,8 @@ const runAccountName = new Map();
 const runSignup = new Map();
 const signupThisRun = (tabId) => { const at = runSignup.get(tabId); return !!at && Date.now() - at < 15 * 60 * 1000; };
 if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.onRemoved) chrome.tabs.onRemoved.addListener((id) => { runAccountName.delete(id); runSignup.delete(id); });
+// A site's first-time questions by their address (the same words pastSetupQuestions reads).
+const onboardingAddress = (url) => { try { return /(^|\/)(welcome|onboarding|getting-started|about-you|profile-setup|survey)(\/|$)/.test(new URL(url).pathname.toLowerCase()); } catch (_) { return false; } };
 // What an address alone says the page is. The rules live in engine.js (urlSays), where the one classifier that also
 // reads the screen (pageKindOf) uses them too, in this extension and in the Playwright runner.
 const urlKind = (url, recipe = null) => urlSays(url, recipe);
@@ -1022,6 +1024,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
   let accountName = runAccountName.get(tabId) || null;
   const tried = { sso: false, newAccount: 0, signupLink: false, settle: 0, onboard: 0, autofill: false, email: false, code: false, link: false, terms: 0, provUrl: null, provSame: 0 };
   let code = null, signup = signupThisRun(tabId), route = null, sentAt = 0; // sentAt: when this run pressed the site's send-code button
+  let lastRoute = null; // the route of the last step that acted (an onboarding press keeps the routine on the same address)
   // the run's trace (traced jobs only: extension/trace.js): route, stop reason, page kinds, mail time
   const tr = traceAt(tabId);
   traceLogin(tr);
@@ -1115,7 +1118,11 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
     const where = signInWhere(t.url, domains);
     // After the profile's email went in, the next page asks for a code or says a link was sent, whatever its URL.
     const awaitingEmail = tried.email && !tried.code && !tried.link;
-    if (!popup && where === "site" && route && !awaitingEmail && !(await isLoginPage(tabId, recipe, false))) {
+    // A site's first-time questions can be several screens on ONE address (Cohere's /welcome/about-you: the names, a
+    // role, then Skip; Muse recording 2026-12-16). After this routine answered one, the same address is not "signed in"
+    // yet: look again (at most the onboarding cap); a look that finds nothing to do there ends as before.
+    tried.onboardMore = !popup && where === "site" && lastRoute === "onboarding" && (tried.onboard || 0) < 4 && onboardingAddress(t.url);
+    if (!popup && where === "site" && route && !awaitingEmail && !tried.onboardMore && !(await isLoginPage(tabId, recipe, false))) {
       // Not yet: a site's OAuth callback may show the app for a moment and then go back to its sign-in page (Clerk's
       // /sso-callback with "The External Account was not found": Cartesia, Braintrust, 2026-12-15). Signed in only
       // when the address has settled and it still isn't a sign-in page; else look again.
@@ -1179,6 +1186,10 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       popupWatch.delete(tabId);
       await inPage(tabId, signInPopupWatch, "off").catch(() => null);
     }
+    // the look again on a first-time address found nothing more to do there: signed in, as before that look (nothing
+    // else is tried on it: no sign-up link, no waiting for controls). A real reason (a CAPTCHA, a plan, a phone, a
+    // question that is the human's) stops as any stop does.
+    if (r.outcome === "stopped" && tried.onboardMore && /^(no-route|no-submit)$/.test(r.reason || "") && !(await isLoginPage(tabId, recipe, false).catch(() => true))) { signedIn(); say(route || "onboarding", "ok"); return true; }
     // Back from the provider, the site may still be on its callback page and move on by itself (OpenRouter / Clerk's
     // /sso-callback goes to the sign-in page with "The External Account was not found." a moment later): if the page
     // moves within a few seconds, look again (at most twice) instead of stopping.
@@ -1220,6 +1231,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       }
     }
     if (r.outcome === "stopped") { say(r.route, "stopped", r.reason, r.signal); return false; }
+    lastRoute = r.route;
     // One trace line per step (fixed codes only), so a run that loops shows what it did on each page.
     { const rt = SIGNIN_ROUTES.includes(r.route) ? r.route : "none", oc = /^(clicked|filled|need-code|need-link|trusted)$/.test(r.outcome) ? r.outcome : "other";
       // On a provider's page, its path too (e.g. /v3/signin/accountchooser): no query, no page text.
@@ -1296,6 +1308,9 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
     if (r.newAccount === true) tried.newAccount++;
     // the provider account's display name from its chooser row: memory only, this run only, for first-time name fields
     if (r.route === "chooser" && typeof r.name === "string") { accountName = r.name.slice(0, 60); runAccountName.set(tabId, accountName); }
+    // names typed, the way forward not yet enabled (signInPage): the next look presses it (that look has nothing left to
+    // type, so a button that stays disabled stops it: no-submit)
+    if (r.route === "onboarding" && r.outcome === "filled") continue;
     if (r.route === "onboarding" && r.outcome === "clicked") {
       tried.onboard = (tried.onboard || 0) + 1;
       if (!log.some((e) => e.event === "signin" && e.route === "onboarding")) log.push(signInEvent("signin", { route: "onboarding", outcome: "ok" }));

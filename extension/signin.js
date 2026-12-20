@@ -1753,6 +1753,14 @@ function signInPage(arg) {
     const skip = btns.filter((b) => /^(skip|skip for now|skip this step|not now|maybe later|do (it|this) later|i'll do (it|this) later)$/i.test(label(b)));
     const next = btns.filter((b) => b.tagName !== "A" && /^(continue|next|get started|done|finish|save|submit|let's go|start)$/i.test(label(b)));
     const go = skip.length === 1 ? skip[0] : next.length === 1 ? next[0] : null;
+    // Names just typed and the one way forward still disabled: the site's form enables it once it has taken the values
+    // (React applies them after this look returns; the Playwright runner's click waits for an enabled button). Nothing
+    // is pressed now; the caller looks again and the next look presses it. Only when something was filled THIS look.
+    if (!go && filled > 0 && !skip.length) {
+      const waiting = vis("button, input[type=submit], [role=button]").filter((b) => !chrome_(b) && !cookieBanner(b) && disabled(b)
+        && /^(continue|next|get started|done|finish|save|submit|let's go|start)$/i.test(label(b)));
+      if (waiting.length === 1 && !next.length) return { route: "onboarding", outcome: "filled", filled };
+    }
     if (!go) return stop("onboarding", "no-submit");
     // "By continuing, you agree to our Terms": pressing Continue accepts them, so accept_terms too, and it is recorded
     const agrees = go !== skip[0] && /\bby (continuing|clicking|signing up|proceeding)\b[^.]{0,80}\bagree\b[^.]{0,80}\bterms\b/.test(lower(document.body.innerText || "")); // footer included

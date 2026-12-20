@@ -375,3 +375,40 @@ test("not taken up: a provider page after any other stop, or a provider the poli
     assert.deepStrictEqual(w.log.filter((e) => e[0] === "chooser"), [], `${reason}: nothing pressed on the provider page ${JSON.stringify(lines(log))}`);
   }
 });
+
+// ---------- several first-time screens on one address (Cohere's /welcome/about-you) ----------
+// Muse recording 2026-12-16: the names and Continue, a role question with Skip, one more Skip, then the dashboard, all on
+// /welcome/about-you. Before, the routine called the run signed in after the first press (the address is not a sign-in
+// page) and the start page sent the run back to the questions; extension run 2026-12-21 timed out there.
+test("first-time questions on one address: each screen answered in the same routine, then signed in", async () => {
+  const ABOUT = "https://dashboard.example.com/welcome/about-you";
+  const screens = [
+    () => ({ route: "onboarding", outcome: "filled", filled: 2 }), // names typed, Continue not yet enabled
+    () => ({ route: "onboarding", outcome: "clicked", filled: 0 }), // Continue
+    () => ({ route: "onboarding", outcome: "clicked", filled: 0 }), // the role screen's Skip
+    (w) => { w.run.url = "https://dashboard.example.com/"; return { route: "onboarding", outcome: "clicked", filled: 0 }; }, // Skip
+  ];
+  let i = 0;
+  const w = harness({ url: ABOUT, page: (tab, arg, w) => (i < screens.length ? screens[i++](w) : { route: "none", outcome: "stopped", reason: "no-route" }) });
+  const { ok, log } = await trySignIn(w, { ...POLICY, sign_up: true });
+  assert.strictEqual(ok, true, JSON.stringify(lines(log)));
+  assert.strictEqual(i, 4, "every screen looked at, none after the dashboard");
+  assert.strictEqual(w.run.url, "https://dashboard.example.com/");
+});
+
+test("first-time address, the look after a press finds nothing to do: signed in as before (no stop recorded)", async () => {
+  let i = 0;
+  const w = harness({ url: "https://dashboard.example.com/onboarding", page: () => (i++ ? { route: "none", outcome: "stopped", reason: "no-route" } : { route: "onboarding", outcome: "clicked", filled: 0 }) });
+  const { ok, log } = await trySignIn(w, { ...POLICY, sign_up: true });
+  assert.strictEqual(ok, true, JSON.stringify(lines(log)));
+  assert.strictEqual(i, 2);
+  assert.ok(!log.some((e) => e.event === "signin" && e.outcome === "stopped"), JSON.stringify(lines(log)));
+});
+
+test("first-time address, the look after a press finds a plan to pay for: that stop stands", async () => {
+  let i = 0;
+  const w = harness({ url: "https://dashboard.example.com/onboarding", page: () => (i++ ? { route: "terms", outcome: "stopped", reason: "payment" } : { route: "onboarding", outcome: "clicked", filled: 0 }) });
+  const { ok, log } = await trySignIn(w, { ...POLICY, sign_up: true });
+  assert.strictEqual(ok, false);
+  assert.ok(log.some((e) => e.event === "signin" && e.reason === "payment"), JSON.stringify(lines(log)));
+});

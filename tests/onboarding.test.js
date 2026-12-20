@@ -200,3 +200,36 @@ test("a display name with no last name takes it from the email; an email with no
   r = look(page, { domains: ["agentmail.test"], name: "Jane", profile: "jane@example.com" }, U);
   assert.deepStrictEqual([r.res.reason, r.clicks], ["signup-form", []]);
 });
+
+// Cohere's /welcome/about-you as the Muse recording of 2026-12-16 shows it (#name "First name", #lastName "Last name",
+// a submit "Continue"); here its Continue is disabled until the form has the names (whether Cohere's is was not captured
+// in the extension run of 2026-12-21: inferred from the Playwright click's wait for an enabled button).
+test("names typed, the one Continue still disabled: nothing pressed this look, the next look presses it", () => {
+  const page = ["body", ["main", ["h1", "Let's get to know you better"],
+    ["input", { type: "text", id: "name", name: "name", placeholder: "First name" }],
+    ["input", { type: "text", id: "lastName", name: "lastName", placeholder: "Last name" }],
+    ["label", ["input", { type: "checkbox", id: "mkt" }], "I would like to receive email updates and marketing materials"],
+    ["button", { id: "go", type: "submit", disabled: "" }, "Continue"]]];
+  const doc = mini.install(page, { url: URL0 });
+  const clicks = [];
+  for (const b of doc.querySelectorAll("button, a, input")) b.addEventListener("click", () => clicks.push(b.id));
+  let res = S.signInPage({ ...ARG });
+  assert.deepStrictEqual(res, { route: "onboarding", outcome: "filled", filled: 2 });
+  assert.deepStrictEqual([doc.querySelector("#name").value, doc.querySelector("#lastName").value], ["Jane", "Doe"]);
+  assert.deepStrictEqual(clicks, []);
+  // the site takes the values and enables its button
+  doc.querySelector("#go").removeAttribute("disabled");
+  res = S.signInPage({ ...ARG });
+  assert.deepStrictEqual(res, { route: "onboarding", outcome: "clicked", filled: 0 });
+  assert.deepStrictEqual(clicks, ["go"]);
+  assert.strictEqual(doc.querySelector("#mkt").checked, false);
+});
+
+test("a disabled Continue with nothing to fill this look: stopped as before (no-submit), nothing pressed", () => {
+  const page = ["body", ["main", ["h1", "Let's get to know you better"],
+    ["input", { type: "text", id: "name", name: "name", placeholder: "First name", value: "Jane" }],
+    ["input", { type: "text", id: "lastName", name: "lastName", placeholder: "Last name", value: "Doe" }],
+    ["button", { id: "go", type: "submit", disabled: "" }, "Continue"]]];
+  const { res, clicks } = look(page);
+  assert.deepStrictEqual([res, clicks], [{ route: "onboarding", outcome: "stopped", reason: "no-submit" }, []]);
+});
