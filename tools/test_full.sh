@@ -6,6 +6,9 @@ cd "$(dirname "$0")/.." || exit 1
 . tools/_tmpguard.sh
 # dev mode (the fetched recipes/ as the dev tier) is explicit: never inferred from a checkout (docs/recipes.md)
 export KEYSTAND_DEV=1
+# our own test runs never send anonymous telemetry (docs/telemetry.md): the documented off switches, inherited by
+# every test process and every CLI they start (a CLI in a temp home is off by itself too)
+export DO_NOT_TRACK=1 KEYSTAND_TELEMETRY=0
 # the recipe library comes from keystand-recipes at the locked commit (tools/recipes.ts): fetch it if missing
 deno task -q recipes || exit 1
 start=$(date +%s)

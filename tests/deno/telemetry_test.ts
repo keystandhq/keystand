@@ -13,6 +13,9 @@ import { PHASE4_CLI, PHASE4_HELPER, TELEMETRY_HOST } from "../../src/permissions
 import * as W from "../../telemetry/worker/src/receiver.ts";
 
 allowTestRoots();
+// these tests run telemetry in temp homes (off by default there) and catch what is sent with their own transport;
+// while this is on, nothing in this process goes to the real endpoint
+T.allowTempHomeForTests(true);
 
 const DAY = T.DAY_MS;
 const T0 = Date.UTC(2026, 11, 7, 12, 34, 56);
@@ -569,6 +572,7 @@ for (const hang of [false, true]) {
         `import * as fs from ${JSON.stringify(src + "fs.ts")};
 import * as T from ${JSON.stringify(src + "telemetry.ts")};
 fs.allow(${JSON.stringify(home)});
+T.allowTempHomeForTests(true);
 T.setTransportForTests(async (body) => {
   Deno.writeTextFileSync(${JSON.stringify(out)}, body);
   ${hang ? "await new Promise(() => {});" : ""}
@@ -903,23 +907,62 @@ Deno.test("run details: the CLI takes the trace off the helper's answer before p
 });
 
 // ---------------------------------------------------------------- the CLI: notice on stderr, --json stdout clean
+/** The CLI from source in `home`, through a driver that lets telemetry run in a temp home and catches each batch in
+ * `<home>/sent.jsonl` instead of the network (a plain CLI in a temp home records and sends nothing: see below). */
+async function cliCatching(args: string[], home: string): Promise<{ code: number; stdout: string; stderr: string }> {
+  const src = new URL("../../src/", import.meta.url).href;
+  const driver = `${home}/driver.ts`;
+  await Deno.writeTextFile(
+    driver,
+    `import * as T from ${JSON.stringify(src + "core/telemetry.ts")};
+import { main } from ${JSON.stringify(src + "cli/main.ts")};
+T.allowTempHomeForTests(true);
+T.setTransportForTests(async (body) => Deno.writeTextFileSync(${
+      JSON.stringify(`${home}/sent.jsonl`)
+    }, body + "\\n", { append: true }));
+Deno.exit(await main(Deno.args));
+`,
+  );
+  const env: Record<string, string> = {
+    HOME: home,
+    PATH: Deno.env.get("PATH") ?? "",
+    KEYSTAND_DEV: "1",
+    NO_COLOR: "1",
+  };
+  if (Deno.env.get("TMPDIR")) env.TMPDIR = Deno.env.get("TMPDIR")!;
+  const o = await new Deno.Command(Deno.execPath(), {
+    args: ["run", "-A", "--quiet", "--config", `${ROOT}/deno.json`, driver, ...args],
+    cwd: ROOT,
+    env,
+    clearEnv: true,
+    stdin: "null",
+    stdout: "piped",
+    stderr: "piped",
+  }).output();
+  const d = new TextDecoder();
+  return { code: o.code, stdout: d.decode(o.stdout), stderr: d.decode(o.stderr) };
+}
+
+// ---------------------------------------------------------------- the CLI: notice on stderr, --json stdout clean
 Deno.test("cli: the notice goes to stderr once; --json stdout stays JSON; telemetry show prints the exact event", async () => {
   const home = await tempHome();
   await Deno.mkdir(`${home}/.keystand`);
-  const env = { DO_NOT_TRACK: "" }; // the harness sets it: this test is the one that wants telemetry on
-  const r1 = await tsCli(["list", "--json"], home, ROOT, { env });
-  assertEquals(r1.code, 0);
+  const r1 = await cliCatching(["list", "--json"], home);
+  assertEquals(r1.code, 0, r1.stderr);
   JSON.parse(r1.stdout);
   assert(r1.stderr.includes(T.NOTICE), r1.stderr);
   assert(!r1.stdout.includes("anonymous"));
-  const r2 = await tsCli(["list", "--json"], home, ROOT, { env });
+  const r2 = await cliCatching(["list", "--json"], home);
   assert(!r2.stderr.includes(T.NOTICE), "only once");
-  const show = await tsCli(["telemetry", "show", "--json"], home, ROOT, { env });
+  const sent = (await Deno.readTextFile(`${home}/sent.jsonl`)).trim().split("\n");
+  assertEquals(sent.length, 2, "one batch per command, to the test's transport");
+  const show = await cliCatching(["telemetry", "show", "--json"], home);
   const d = JSON.parse(show.stdout);
   assertEquals(d.queued, []);
+  assertEquals(d.last, sent[1], "show prints exactly what was sent");
   assertEquals(S.batchProblem(JSON.parse(d.last)), null);
   assertEquals(Object.keys(JSON.parse(d.last).events[0]), [...S.FIELDS], "every field that is sent, in order");
-  const plain = await tsCli(["telemetry", "show"], home, ROOT, { env });
+  const plain = await cliCatching(["telemetry", "show"], home);
   assert(plain.stdout.includes(d.last), "the exact JSON");
   const st = await tsCli(["telemetry", "status"], home, ROOT, { env: { DO_NOT_TRACK: "1" } });
   assert(st.stdout.includes("off: DO_NOT_TRACK=1 is set"), st.stdout);
@@ -928,6 +971,77 @@ Deno.test("cli: the notice goes to stderr once; --json stdout stays JSON; teleme
   const r3 = await tsCli(["list", "--json"], quiet, ROOT); // the harness default: DO_NOT_TRACK=1
   assert(!r3.stderr.includes(T.NOTICE));
   assert(!(await exists(`${quiet}/.keystand/${T.FILE}`)));
+});
+
+Deno.test("cli: in a home under the temp folder telemetry is off with no env var: nothing recorded, written or sent", async () => {
+  const home = await tempHome();
+  await Deno.mkdir(`${home}/.keystand`);
+  const env = { DO_NOT_TRACK: "" }; // no env off switch at all: the temp folder alone turns it off
+  const r = await tsCli(["list", "--json"], home, ROOT, { env });
+  assertEquals(r.code, 0, r.stderr);
+  assert(!r.stderr.includes(T.NOTICE), r.stderr);
+  assert(!(await exists(`${home}/.keystand/${T.FILE}`)), "nothing recorded");
+  const st = await tsCli(["telemetry", "status", "--json"], home, ROOT, { env });
+  const j = JSON.parse(st.stdout);
+  assertEquals(j.on, false);
+  assert(j.why.includes("temp folder"), j.why);
+});
+
+Deno.test("temp homes: which folders count; off there unless a test allows it, and then never the real network", async () => {
+  for (
+    const p of [
+      "/tmp/x/.keystand",
+      "/private/tmp/x",
+      "/var/folders/ab/cd/T/keyrack-deno-test-home-1/.keystand",
+      "/private/var/folders/ab/cd/T/h/.keystand",
+      "/var/tmp/h",
+      "/dev/shm/h",
+      "/tmp",
+      "C:\\Users\\ann\\AppData\\Local\\Temp\\keystand-x\\.keystand",
+      "c:/windows/temp/h",
+    ]
+  ) assert(T.inTempDir(p), p);
+  for (
+    const p of [
+      "/Users/ann/.keystand",
+      "/home/ann/.keystand",
+      "/tmpx/.keystand",
+      "/Users/ann/tmp/.keystand",
+      "/srv/var/folders/x",
+      "C:\\Users\\ann\\.keystand",
+      "C:\\Users\\ann\\AppData\\Local\\TempStuff\\.keystand",
+      "",
+    ]
+  ) assert(!T.inTempDir(p), p);
+  const home = await tempHome();
+  T.allowTempHomeForTests(false);
+  try {
+    const st = await T.status(home, null, noEnv);
+    assertEquals(st.on, false);
+    assert(st.why.includes("temp folder"), st.why);
+    const warns: string[] = [];
+    const sent = await sending(() => runCmd(home, "list", T0, 0, { warn: (s) => warns.push(s) }));
+    assertEquals(sent, [], "nothing sent");
+    assertEquals(warns, [], "no notice");
+    assert(!(await exists(`${home}/${T.FILE}`)), "nothing written");
+  } finally {
+    T.allowTempHomeForTests(true);
+  }
+  // allowed (this file): with no transport of the test's own, the batch goes nowhere, never to the real endpoint
+  const real = globalThis.fetch;
+  const hits: string[] = [];
+  globalThis.fetch = (i: RequestInfo | URL) => {
+    hits.push(String(i));
+    return Promise.resolve(new Response(null, { status: 204 }));
+  };
+  try {
+    T.setTransportForTests(null);
+    await runCmd(home, "list", T0);
+    assert(await exists(`${home}/${T.FILE}`), "recorded");
+    assertEquals(hits, [], "no request to the real endpoint");
+  } finally {
+    globalThis.fetch = real;
+  }
 });
 
 // ---------------------------------------------------------------- the Worker (pure)
@@ -978,7 +1092,22 @@ Deno.test("worker: valid batch -> 204 and rows; anything bad -> refused whole; o
     0,
   ]);
   assert(db.rows[2].sql.startsWith("INSERT INTO batches"));
-  assertEquals(db.rows[2].args.slice(1), ["2026-12-07", "2.0.0", "macos", "1-7", 2]);
+  assertEquals(db.rows[2].args.slice(1), ["2026-12-07", "2.0.0", "macos", "1-7", 2, 0]);
+  // the batch row's `test` is its last event's own flag (no new field on the wire); an older client's batch: NULL
+  for (const [t, want] of [[true, 1], [false, 0], [null, null]] as const) {
+    const d2 = new FakeDb();
+    const b2 = { schema: S.SCHEMA, events: [good({ test: !t }), good({ test: t })] };
+    assertEquals((await W.handle(post(JSON.stringify(b2)), { DB: d2 }, T0)).status, 204);
+    assertEquals(d2.rows[2].args.at(-1), want, `test=${t}`);
+  }
+  const legacy: Record<string, unknown> = { ...good() };
+  delete legacy.test;
+  const d3 = new FakeDb();
+  assertEquals(
+    (await W.handle(post(JSON.stringify({ schema: S.SCHEMA, events: [legacy] })), { DB: d3 }, T0)).status,
+    204,
+  );
+  assertEquals(d3.rows[1].args.at(-1), null, "a batch without the flag is accepted, its row's test NULL");
   const ids = db.rows.map((x) => x.args[0] as number);
   assert(ids.every((i) => Number.isSafeInteger(i) && i > 0), "random positive row ids");
   assertEquals(new Set(ids).size, ids.length);

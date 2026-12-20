@@ -5,7 +5,8 @@
 // install date (never sent), whether the notice was shown, today's first failures and the last event sent.
 //
 // Off when the `anonymous_telemetry` setting is off (keystand settings; a project's .keystand.json may turn it off),
-// when KEYSTAND_TELEMETRY=0 or DO_NOT_TRACK=1 (env can only turn it off), and when a config file is broken (fails
+// when KEYSTAND_TELEMETRY=0 or DO_NOT_TRACK=1 (env can only turn it off; the test scripts set both), when Keystand's
+// folder is under the system temp folder (a test's throwaway home), and when a config file is broken (fails
 // closed). When off nothing is recorded, written or sent. The endpoint is baked in: no env var or config redirects it;
 // tests inject a transport (setTransportForTests). Nothing here may throw into a command: every entry point catches.
 import * as fs from "./fs.ts";
@@ -78,6 +79,33 @@ export function envOff(get: EnvGet = denoEnv): string | null {
   return null;
 }
 
+// A home under the system's temp folder is a throwaway one: a test, a test script's CLI or a scratch run made it (each
+// test builds a fresh temp HOME, and every one of them counted as a new install). No person's install lives there.
+// Fixed roots only, no env var: TMPDIR can be anything, and this rule may only ever turn telemetry off.
+const TEMP_ROOTS = [
+  "/tmp",
+  "/private/tmp",
+  "/var/tmp",
+  "/private/var/tmp",
+  "/var/folders", // macOS: every user's TMPDIR (/var/folders/xx/yyyy/T/) and the caches beside it
+  "/private/var/folders",
+  "/dev/shm",
+];
+let tempHomesOn = false;
+/** Tests only: telemetry in a temp home behaves as in a real one. While on, nothing goes to the real endpoint: only to
+ * a transport the test set (setTransportForTests), else nowhere. */
+export function allowTempHomeForTests(on: boolean): void {
+  tempHomesOn = on;
+}
+
+/** Whether `home` (Keystand's folder) is under the system temp folder (macOS, Linux, or Windows' %TEMP%). */
+export function inTempDir(home: string): boolean {
+  const p = home.replaceAll("\\", "/").replace(/\/+/g, "/");
+  if (TEMP_ROOTS.some((r) => p === r || p.startsWith(r + "/"))) return true;
+  // Windows: C:\Users\<name>\AppData\Local\Temp\... and C:\Windows\Temp\...
+  return /^[a-z]:\/(users\/[^/]+\/appdata\/local\/temp|windows\/temp)(\/|$)/i.test(p);
+}
+
 export interface Status {
   on: boolean;
   why: string;
@@ -93,6 +121,9 @@ async function readJson(path: string): Promise<unknown> {
 export async function status(home: string, projectPolicy: unknown, get: EnvGet = denoEnv): Promise<Status> {
   const e = envOff(get);
   if (e) return { on: false, why: `${e} is set` };
+  if (!tempHomesOn && inTempDir(home)) {
+    return { on: false, why: "Keystand's folder is in the system temp folder (a test or scratch home), so it is off" };
+  }
   let cfg: unknown;
   try {
     cfg = await readJson(join(home, "config.json"));
@@ -690,7 +721,10 @@ async function send(b: S.Batch, now: boolean, timeout: number): Promise<void> {
         done();
       }, timeout);
     });
-    await Promise.race([(testTransport ?? realTransport)(body, now, ac.signal).catch(() => {}), late]);
+    // a process that let telemetry run in temp homes (a test) never reaches the network: its own transport or nothing
+    const t = testTransport ?? (tempHomesOn ? null : realTransport);
+    if (!t) return;
+    await Promise.race([t(body, now, ac.signal).catch(() => {}), late]);
   } catch {
     /* fire and forget */
   } finally {
