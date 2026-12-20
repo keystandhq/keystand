@@ -269,6 +269,7 @@ function install(tree, { url = "https://app.example.com/keys" } = {}) {
     querySelector: (s) => html.querySelector(s),
     querySelectorAll: (s) => html.querySelectorAll(s),
     getElementsByTagName: (t) => html.getElementsByTagName(t),
+    getElementById: (id) => html.querySelectorAll("[id]").find((e) => e.getAttribute("id") === id) || null,
     title: "",
     ...layout(),
   };
