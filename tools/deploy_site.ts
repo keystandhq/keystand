@@ -51,7 +51,7 @@ if (!ref || ref.startsWith("--")) {
 // CLOUDFLARE_ACCOUNT_ID in the environment) must be the Cloudflare account that owns the project, which may not be
 // the account `wrangler login` was last used for.
 if (!dryRun) {
-  const list = await run("wrangler", ["pages", "project", "list"], "/", true).catch(() => "");
+  const list = await run("wrangler", ["pages", "project", "list"], Deno.env.get("HOME") ?? "/", true).catch(() => "");
   if (!new RegExp(`\\b${PROJECT}\\b`).test(list)) {
     console.error(
       `deploy:site: this wrangler can't see the Pages project ${PROJECT}. Either \`wrangler login\` with the ` +
