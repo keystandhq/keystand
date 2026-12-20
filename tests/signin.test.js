@@ -1893,3 +1893,123 @@ test("ClearML-like form as native selects and radio groups: generic options chos
   // the ClearML address under /login is still a sign-up by its URL; a plain /login page is not
   assert.strictEqual(run(page(), "https://app.example.com/login/signup", AFTER).res.outcome, "clicked");
 });
+
+// Judgment Labs (app.judgmentlabs.ai/welcome, read 2026-12-20): after Google, "What's your name?" with First and Last
+// name already filled and "How did you hear about us?" as a drawn menu (a shadcn/Radix select: a <button role=combobox
+// aria-haspopup=listbox data-placeholder> showing "Select one", beside a hidden aria-hidden input that holds its value),
+// and a Continue that stays disabled until the menu is answered. No sign-up words on the page; its address is /welcome.
+const JL_URL = "https://app.example.com/welcome";
+const JL_HEARD = ["Twitter / X", "LinkedIn", "Search engine (Google, Bing)", "Friend or colleague", "Other"];
+// o.trigger: the trigger's own attributes (default: the Radix one); o.listRole / o.optRole: the list it opens
+const jl = (o = {}) => {
+  const open = !!o.open;
+  const trigger = o.trigger || { role: "combobox", "aria-haspopup": "listbox", "aria-expanded": open ? "true" : "false", ...(open ? { "aria-controls": "f2-list" } : {}) };
+  return ["body", ["main", ["form",
+    ["h1", "What’s your name?"],
+    ["div", ["label", { for: "f0" }, "First name"], ["input", { id: "f0", name: "firstName", autocomplete: "given-name", value: "Agent" }]],
+    ["div", ["label", { for: "f1" }, "Last name"], ["input", { id: "f1", name: "lastName", autocomplete: "family-name", value: "User" }]],
+    ["div", ["label", { for: "f2" }, o.q || "How did you hear about us?"],
+      ["button", { type: "button", id: "f2", ...trigger, ...(o.chosen ? {} : { "data-placeholder": "" }) },
+        ["span", o.chosen || o.prompt || "Select one"], ["span", { "aria-hidden": "true" }, "v"]],
+      ["input", { tabindex: "-1", "aria-hidden": "true", id: "held", name: o.name || "heardAboutUs", value: o.chosen ? "x" : "" }]],
+    ...(o.extra || []),
+    ["button", { type: "submit", id: "go", ...(o.chosen ? {} : { disabled: "" }) }, "Continue"]]],
+    ...(o.terms ? [["p", "By continuing you agree to our ", ["a", { href: "/terms" }, "Terms of Service"], "."]] : []),
+    ...(open ? [["div", { role: o.listRole || "listbox", id: "f2-list" }, ...o.options.map((t, i) => ["div", { role: o.optRole || "option", id: `opt${i}` }, t])]] : [])];
+};
+const ownClicks = (r) => r.clicks.filter((c) => c !== "f2-list");
+
+test("Judgment-Labs-like /welcome: the drawn how-did-you-hear menu opened, Search picked, then Continue", () => {
+  // look 1: the menu opened (names already there, the hidden value holder never typed into); nothing submitted
+  const one = run(jl(), JL_URL, AFTER);
+  assert.deepStrictEqual(one.res, { route: "onboarding", outcome: "clicked", filled: 0, opened: true });
+  assert.deepStrictEqual(one.clicks, ["f2"]);
+  assert.strictEqual(one.doc.querySelector("#held").value, "");
+  assert.strictEqual(one.doc.querySelector("#f0").value, "Agent");
+  // look 2: the list it opened: the search option
+  const two = run(jl({ open: true, options: JL_HEARD }), JL_URL, { ...AFTER, tried: { sso: true, onboard: 1 } });
+  assert.deepStrictEqual(two.res, { route: "onboarding", outcome: "clicked", filled: 1, picked: true });
+  assert.deepStrictEqual(ownClicks(two), ["opt2"]);
+  // no search on offer: a plain "Other", never "Other, please specify"
+  const other = run(jl({ open: true, options: ["Twitter", "Other, please specify", "Other"] }), JL_URL, AFTER);
+  assert.deepStrictEqual(ownClicks(other), ["opt2"]);
+  // "Internet" when that is the word
+  assert.deepStrictEqual(ownClicks(run(jl({ open: true, options: ["Podcast", "Internet", "Other"] }), JL_URL, AFTER)), ["opt1"]);
+  // only "Other, please specify" (words to type): stopped, nothing pressed
+  const typed = run(jl({ open: true, options: ["Other (please specify)"] }), JL_URL, AFTER);
+  assert.deepStrictEqual(typed.res, { route: "onboarding", outcome: "stopped", reason: "signup-form" });
+  assert.deepStrictEqual(ownClicks(typed), []);
+  // last look: answered, Continue enabled: pressed once
+  const done = run(jl({ chosen: "Search engine (Google, Bing)" }), JL_URL, AFTER);
+  assert.deepStrictEqual(done.res, { route: "onboarding", outcome: "clicked", filled: 0 });
+  assert.deepStrictEqual(done.clicks, ["go"]);
+  // a "by continuing you agree" sentence: recorded, and needs accept_terms
+  const terms = run(jl({ chosen: "Search engine (Google, Bing)", terms: true }), JL_URL, AFTER);
+  assert.deepStrictEqual(terms.res, { route: "onboarding", outcome: "clicked", filled: 0, terms: true, termsUrl: "https://app.example.com/terms" });
+  for (const policy of [{ ...ALL, accept_terms: false }, DEFAULTS]) {
+    const r = run(jl({ terms: true }), JL_URL, { ...AFTER, policy });
+    assert.strictEqual(r.res.outcome, "stopped", JSON.stringify(policy));
+    assert.ok(["policy"].includes(r.res.reason), JSON.stringify(r.res));
+    assert.deepStrictEqual(r.clicks, [], JSON.stringify(policy));
+  }
+  // sign_up off, no terms sentence: still nothing
+  const off = run(jl(), JL_URL, { ...AFTER, policy: DEFAULTS });
+  assert.deepStrictEqual(off.res, { route: "onboarding", outcome: "stopped", reason: "policy" });
+  assert.deepStrictEqual(off.clicks, []);
+  // bounded: two looks per menu on top of the usual four
+  assert.strictEqual(run(jl(), JL_URL, { ...AFTER, tried: { sso: true, onboard: 6 } }).res.reason, "too-many-steps");
+});
+
+test("Judgment-Labs-like /welcome: unknown required menus and hard limits stop; no provider sign-up in this run, not this route", () => {
+  const req = (id, q, attrs = {}) => ["div", ["label", { for: id }, q],
+    ["button", { type: "button", id, role: "combobox", "aria-haspopup": "listbox", "aria-expanded": "false", "aria-required": "true", "data-placeholder": "", ...attrs }, ["span", "Select one"]]];
+  const stops = {
+    "unknown required menu": [req("x", "Preferred region")],
+    "country menu": [req("x", "Country of residence")],
+    "age menu": [req("x", "Your age")],
+    "birth date": [["div", ["label", { for: "b" }, "Date of birth"], ["input", { type: "date", id: "b" }]]],
+    "phone": [["div", ["label", { for: "ph" }, "Phone number"], ["input", { type: "tel", id: "ph" }]]],
+    "address": [["div", ["label", { for: "ad" }, "Street address"], ["input", { type: "text", id: "ad", required: "" }]]],
+    "card": [["div", ["label", { for: "cc" }, "Card number"], ["input", { type: "text", id: "cc" }]]],
+    "required box": [["label", ["input", { type: "checkbox", id: "bx", required: "" }], "Send me product news"]],
+  };
+  for (const [k, extra] of Object.entries(stops)) {
+    const r = run(jl({ extra }), JL_URL, AFTER);
+    // (a phone box is stopped earlier, by the phone route: route none, reason phone)
+    assert.deepStrictEqual(r.res, k === "phone" ? { route: "none", outcome: "stopped", reason: "phone" } : { route: "onboarding", outcome: "stopped", reason: "signup-form" }, k);
+    assert.deepStrictEqual(r.clicks, [], k);
+  }
+  // a password on the page: never this route, the menu is not touched
+  const pw = run(jl({ extra: [["div", ["label", { for: "pw" }, "Password"], ["input", { type: "password", id: "pw" }]]] }), JL_URL, AFTER);
+  assert.ok(!pw.clicks.includes("f2"), JSON.stringify(pw.res));
+  // no provider sign-up in this run (an account that already existed, or no provider press): the menu is the person's
+  for (const arg of [{ tried: {} }, { signup: false, tried: { sso: true } }]) {
+    const r = run(jl(), JL_URL, arg);
+    assert.ok(!r.clicks.includes("f2") && !r.res.opened, JSON.stringify(r.res));
+  }
+  // an optional menu with an unknown question is left alone (the known one is still opened)
+  const optional = run(jl({ extra: [["div", ["label", { for: "y" }, "Favourite colour"], ["button", { type: "button", id: "y", role: "combobox", "aria-haspopup": "listbox", "data-placeholder": "" }, ["span", "Select one"]]]] }), JL_URL, AFTER);
+  assert.deepStrictEqual(optional.clicks, ["f2"]);
+});
+
+test("Other drawn menus on a first-time page: an aria-haspopup button, a plain 'Choose…' button over a role=menu", () => {
+  // a Headless-UI-like listbox button (no role=combobox): team size, the smallest
+  const hl = (open) => ({ "aria-haspopup": "listbox", "aria-expanded": open ? "true" : "false", ...(open ? { "aria-controls": "f2-list" } : {}) });
+  const t1 = run(jl({ q: "Company size", name: "size", trigger: hl(false) }), JL_URL, AFTER);
+  assert.deepStrictEqual(t1.clicks, ["f2"]);
+  const t2 = run(jl({ q: "Company size", name: "size", trigger: hl(true), open: true, options: ["11-50", "1-10", "51-200"] }), JL_URL, AFTER);
+  assert.deepStrictEqual(ownClicks(t2), ["opt1"]);
+  assert.deepStrictEqual(ownClicks(run(jl({ q: "How big is your team?", trigger: hl(true), open: true, options: ["2-5", "Just me", "6+"] }), JL_URL, AFTER)), ["opt1"]);
+  // a plain button that shows only "Choose…", no aria state: opened, then its role=menu answered (the role: engineer)
+  const c1 = run(jl({ q: "What best describes your role?", name: "role", trigger: {}, prompt: "Choose…" }), JL_URL, AFTER);
+  assert.deepStrictEqual(c1.clicks, ["f2"]);
+  const c2 = run(jl({ q: "What best describes your role?", name: "role", trigger: {}, prompt: "Choose…", open: true, listRole: "menu", optRole: "menuitem",
+    options: ["Founder", "Software Engineer", "Other"] }), JL_URL, AFTER);
+  assert.deepStrictEqual(c2.res, { route: "onboarding", outcome: "clicked", filled: 1, picked: true });
+  assert.deepStrictEqual(ownClicks(c2), ["opt1"]);
+  // use case: personal / learning / exploring
+  assert.deepStrictEqual(ownClicks(run(jl({ q: "What will you use it for?", open: true, options: ["Production app", "Learning", "Enterprise"] }), JL_URL, AFTER)), ["opt1"]);
+  // a "Select all" button is no menu prompt
+  const sa = run(jl({ chosen: "Search", extra: [["div", ["p", "How did you find us?"], ["button", { type: "button", id: "sa" }, "Select all"]]] }), JL_URL, AFTER);
+  assert.ok(!sa.clicks.includes("sa"), JSON.stringify(sa.clicks));
+});

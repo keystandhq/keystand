@@ -1489,22 +1489,33 @@ function signInPage(arg) {
     const asWho = !!a.profile && bodyText.includes(lower(a.profile));
     const postProvider = asWho || (tried.sso === true && a.signup === true);
     const ssoShown = vis(ctrlSel).some((b) => !chrome_(b) && ssoOf(b));
-    if (a.where === "site" && !termsUpdate && signupWords && !signinOnly && postProvider && (asWho || !ssoShown)
+    // A new account's first-time questions right after this run's provider sign-up, on a welcome / onboarding address or
+    // under an "about you" heading, with no Skip (Judgment Labs' /welcome, 2026-12-20: names already filled, "How did you
+    // hear about us?" as a drawn menu, Continue greyed until it is answered). No sign-up words on such a page, so only
+    // this run's own provider sign-up lets it in, and only when it asks a choice the about-you route below cannot answer.
+    const firstTime = !signupWords && tried.sso === true && a.signup === true && !skipBtn
+      && (aboutUrl || setupUrl || heads.some((h) => ABOUT.test(h)));
+    if (a.where === "site" && !termsUpdate && (signupWords || firstTime) && !signinOnly && postProvider && (asWho || !ssoShown)
       && !pw.length && !termsBoxes.length && !codeFields.length && !codeGroup) {
       const C = consentRules;
       // one form control's own question: a select, a box, a drawn combobox (Angular Material's mat-select: ClearML)
       const CTRL = "input, select, textarea, [role=combobox], [role=radiogroup]";
+      // a drawn control's value holder (Radix / shadcn select: an aria-hidden input or select beside its trigger button) is
+      // the menu's, never a field of its own: never typed into, never counted
+      const holder = (el) => !!el.closest('[aria-hidden="true"]');
       const own = (el) => {
         // and a label drawn beside the field with nothing tying it to it: the field's own block, when that holds only it
         const p = el.parentElement;
-        const block = p && p !== document.body && !p.matches("form") && all(CTRL, p).length === 1 ? p.innerText : "";
+        const inP = p ? all(CTRL, p).filter((x) => !holder(x)) : [];
+        if (p && !inP.includes(el)) inP.push(el);
+        const block = p && p !== document.body && !p.matches("form") && inP.length === 1 ? p.innerText : "";
         return norm([el.getAttribute("name"), el.getAttribute("id"), el.getAttribute("placeholder"), el.getAttribute("aria-label"),
           el.getAttribute("autocomplete") ? `autocomplete=${el.getAttribute("autocomplete")}` : "", labelText(el),
           el.closest("label") ? el.closest("label").innerText : "", block].filter(Boolean).join(" . ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " "));
       };
       const isReq = (el) => el.hasAttribute("required") || el.getAttribute("aria-required") === "true";
       const fields = vis("input, select, textarea").filter((el) => !["hidden", "submit", "button", "image", "reset", "checkbox", "radio"].includes(String(el.type || "").toLowerCase())
-        && !cookieBanner(el) && !chrome_(el) && !el.closest("[role=search]"));
+        && !cookieBanner(el) && !chrome_(el) && !el.closest("[role=search]") && !holder(el));
       const fixed = (el) => !!norm(el.value) || el.readOnly === true || el.hasAttribute("readonly") || disabled(el);
       const emailBox = (el) => el.type === "email" || /\bemail\b/i.test(own(el));
       // an empty email box to type into: a sign-up form before the provider, not this one
@@ -1513,9 +1524,9 @@ function signInPage(arg) {
         // the generic choice for each question, best first; a plain "Other" only last (it may open a box to type in)
         const PICK = {
           role: [/\bdeveloper\b/i, /\bengineer(ing)?\b/i, /\b(independent|individual|freelanc\w*|self[- ]employed|solo)\b/i, /^(other|others)$/i],
-          "team size": [/^(just me|only me|myself|solo|1|individual)$|\b(just me|only me)\b/i, /^1\b/],
+          "team size": [/^(just me|only me|myself|solo|1|individual)$|\b(just me|only me)\b/i, /^1\b/, /^(under|less than|fewer than|<)\s*\d/i],
           survey: [/\b(personal( project| use)?|hobby|side projects?|learning|basic research)\b/i, /\b(exploring|just looking|not sure|evaluating|research)\b/i, /^(other|others)$/i],
-          "how you heard": [/\b(search( engine)?|google)\b/i, /^(other|others)$/i],
+          "how you heard": [/\b(search( engine)?|google)\b/i, /\b(internet|web|online)\b/i, /^(other|others)$/i],
           company: [/\b(independent|individual|freelanc\w*|self[- ]employed|solo|personal)\b/i, /^(other|others|none)$/i],
         };
         PICK["organization name"] = PICK.company;
@@ -1532,7 +1543,7 @@ function signInPage(arg) {
         };
         const words = nameWords();
         const plan = []; // [field, value] typed or picked; [choice] pressed
-        let why = null, known = 0;
+        let why = null, known = 0, asked = 0; // asked: known questions other than a name
         const blocked = (ask) => ["phone", "birthday", "address", "linkedin"].includes(ask);
         for (const el of fields) {
           const t = own(el), ty = String(el.type || "").toLowerCase();
@@ -1543,6 +1554,7 @@ function signInPage(arg) {
           if (emailBox(el)) continue; // the provider's email, shown and fixed
           if (!ask) { if (isReq(el) && !norm(el.value)) why = why || "signup-form"; continue; }
           known++;
+          if (ask !== "person name" && ask !== "username") asked++;
           // a username we (or the site) put there that the site now says is taken: stop, never a second guess
           if (ask === "username" && norm(el.value) && userTaken(el)) { why = why || "signup-form"; continue; }
           if (norm(el.value)) continue;
@@ -1609,35 +1621,44 @@ function signInPage(arg) {
           if (blocked(ask)) { why = why || "signup-form"; continue; }
           if (!ask) { if (required && !g.radios.some(isOn)) why = why || "signup-form"; continue; }
           known++;
+          if (ask !== "person name" && ask !== "username") asked++;
           if (g.radios.some(isOn)) continue;
           const hit = pickOf(ask, g.radios.map((r) => ({ text: optText(r), disabled: disabled(r), el: r })));
           if (hit) plan.push([hit.el]); else if (required) why = why || "signup-form";
         }
-        // A drawn menu (role=combobox that is no input: Angular Material's mat-select, ClearML's /login/signup 2026-12-20):
-        // its options exist only once it is open, so it takes two looks: press it open, then press its generic option in
-        // the list it opened. Its question is its own words, as for any field; an unknown one the form requires stops.
+        // A drawn menu (role=combobox that is no input: Angular Material's mat-select, ClearML's /login/signup 2026-12-20;
+        // a button that says it opens a list or menu, aria-haspopup: Radix / shadcn / Headless UI selects, Judgment Labs'
+        // /welcome 2026-12-20; a plain button that shows only a menu prompt, "Select one", "Choose…"): its options exist
+        // only once it is open, so it takes two looks: press it open, then press its generic option in the list it opened.
+        // Its question is its own words, as for any field; an unknown one the form requires stops.
         const shownText = (el) => norm(plain(el) || "");
-        const emptyMenu = (el) => { const s = shownText(el); return !s || s === norm(el.getAttribute("placeholder") || el.getAttribute("aria-placeholder") || "") || PROMPT.test(s); };
-        const menus = vis("[role=combobox]").filter((el) => !/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) && !all("input, select, textarea", el).length
-          && !cookieBanner(el) && !chrome_(el) && !el.closest("[role=search]"));
+        const emptyMenu = (el) => { const s = shownText(el); return !s || el.hasAttribute("data-placeholder") || s === norm(el.getAttribute("placeholder") || el.getAttribute("aria-placeholder") || "") || PROMPT.test(s); };
+        const MENU_PROMPT = /^(please )?(select|choose|pick)( one| an? (option|answer|value|item))?\s*(…|\.\.\.)?$|^(select|choose|pick)\b.{0,30}(…|\.\.\.)$/i;
+        const drawnTrigger = (el) => el.getAttribute("role") === "combobox"
+          || /^(listbox|menu|true)$/i.test(el.getAttribute("aria-haspopup") || "")
+          || (el.tagName === "BUTTON" && MENU_PROMPT.test(shownText(el)));
+        const menus = vis("[role=combobox], button, [role=button]").filter((el) => drawnTrigger(el) && !/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)
+          && !all("input, select, textarea", el).length && String(el.getAttribute("type") || "").toLowerCase() !== "submit"
+          && !cookieBanner(el) && !chrome_(el) && !el.closest("[role=search]") && !holder(el));
         const todo = [];
         for (const el of menus) {
           const ask = C.fieldAsks([own(el)]);
           if (blocked(ask) || ask === "username" || ask === "person name") { if (blocked(ask) || emptyMenu(el)) why = why || "signup-form"; continue; }
           if (!ask) { if (isReq(el) && emptyMenu(el)) why = why || "signup-form"; continue; }
-          known++;
+          known++; asked++;
           if (emptyMenu(el)) todo.push([el, ask]);
         }
         // a box the form requires is never ticked here
         if (!why && vis("input[type=checkbox][required], [role=checkbox][aria-required=true]")
           .some((el) => !cookieBanner(el) && el.checked !== true && el.getAttribute("aria-checked") !== "true")) why = "signup-form";
-        // (only a form that asks at least one sign-up question is this one; anything else is left to the routes below)
-        if (known) {
+        // (only a form that asks at least one sign-up question is this one; anything else is left to the routes below. A
+        // first-time page that asks only names is the about-you route's, below.)
+        if (known && (!firstTime || asked)) {
           if (!pol.sign_up) return stop("onboarding", "policy");
           if (why) return stop("onboarding", why);
           // each drawn menu may take two looks (open, pick) on top of the usual steps
           if ((tried.onboard || 0) >= 4 + 2 * Math.min(menus.length, 6)) return stop("onboarding", "too-many-steps");
-          const scope = (fields.find((el) => el.closest("form")) || {}).closest?.("form") || document.body;
+          const scope = ([...fields, ...menus].find((el) => el.closest("form")) || {}).closest?.("form") || document.body;
           const goIn = (root) => vis("button, input[type=submit], [role=button]", root).filter((b) => b.tagName !== "A" && !chrome_(b) && !cookieBanner(b) && !ssoOf(b)
             && !/\bwith\b/i.test(label(b)) && (C.signupSubmit(label(b)) || /^(continue|next|finish|done|submit|get started|let's go|save and continue)$/i.test(label(b))));
           let go = goIn(scope);
@@ -1650,13 +1671,15 @@ function signInPage(arg) {
           if (agrees && !pol.accept_terms) return stop("terms", "policy");
           if (todo.length) {
             // the menu that is open now and still unanswered: press its generic option in the list it opened
-            const open = todo.find(([el]) => el.getAttribute("aria-expanded") === "true");
+            // (a menu that says nothing of its state, no aria-expanded: the first such, when exactly one list is shown)
+            const lists = vis("[role=listbox], [role=menu]").filter((x) => !cookieBanner(x) && !chrome_(x));
+            const open = todo.find(([el]) => el.getAttribute("aria-expanded") === "true")
+              || (lists.length === 1 ? todo.find(([el]) => !el.hasAttribute("aria-expanded")) : null);
             if (open) {
               const [el, ask] = open;
               const ids = `${el.getAttribute("aria-controls") || ""} ${el.getAttribute("aria-owns") || ""}`.split(/\s+/).filter(Boolean);
-              const lists = vis("[role=listbox]").filter((x) => !cookieBanner(x));
               const list = lists.find((x) => ids.includes(x.getAttribute("id") || "")) || (lists.length === 1 ? lists[0] : null);
-              const opts = list ? vis("[role=option]", list).map((o) => ({ text: label(o), disabled: disabled(o), el: o })) : [];
+              const opts = list ? vis("[role=option], [role=menuitem], [role=menuitemradio]", list).map((o) => ({ text: label(o), disabled: disabled(o), el: o })) : [];
               const hit = pickOf(ask, opts);
               if (!hit) return stop("onboarding", "signup-form");
               for (const [f, v] of plan) if (v !== undefined) setValue(f, v);
