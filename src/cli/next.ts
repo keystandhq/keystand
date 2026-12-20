@@ -13,6 +13,7 @@ import {
   usesBrowser,
 } from "./browser.ts";
 import { done, failed } from "./outcome.ts";
+import { chromeWayLines, pairNext } from "./chromes.ts";
 import { join, resolve, stem, withinFor } from "../core/path.ts";
 import { homeDir, isWindows } from "../core/platform.ts";
 import { env, schemaIs } from "../core/compat.ts";
@@ -227,7 +228,8 @@ export async function cmdPair(
         "wait",
       );
     } else {
-      for (const l of ["", "✗ No Chrome is paired yet", "Next: keystand pair playwright"]) c.out(l);
+      for (const l of ["", ...chromeWayLines(Deno.build.os), "", "✗ No Chrome is paired yet"]) c.out(l);
+      c.out(`Next: ${pairNext(Deno.build.os)}`);
     }
     return 0;
   }
@@ -284,7 +286,11 @@ export async function cmdPair(
     failed(
       c,
       "Not paired: that isn't something `keystand pair` knows",
-      uses === "keystand" ? "keystand pair <the 6 digits the Keystand popup shows>" : "keystand pair playwright",
+      uses === "keystand"
+        ? "keystand pair <the 6 digits the Keystand popup shows>"
+        : uses === "playwright"
+        ? "keystand pair playwright"
+        : pairNext(Deno.build.os),
     );
     return 2;
   }

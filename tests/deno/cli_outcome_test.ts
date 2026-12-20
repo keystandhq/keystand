@@ -269,7 +269,14 @@ Deno.test({
     withHelper({ paired: [], pending: [] }, async () => {
       const t = await ctx();
       assertEquals(await next.cmdPair(t.c, ["list"], {}, pio().io), 0);
-      ends(t.text(), /^✗ No Chrome is paired yet$/, /^Next: keystand pair playwright$/);
+      ends(
+        t.text(),
+        /^✗ No Chrome is paired yet$/,
+        /^Next: keystand pair <the 6-digit code its popup shows> {3}\(Keystand extension\), or keystand pair playwright$/,
+      );
+      // nothing chosen yet: both ways, how to get each, the Keystand extension first
+      assert(/1\. Keystand extension \(recommended/.test(t.text()), t.text());
+      assert(t.text().includes("2. Playwright Extension") && t.text().includes("keystand.dev/setup/"), t.text());
     }),
 });
 
@@ -291,10 +298,11 @@ Deno.test("outcome: setup fresh, said no, helper down, all done", async () => {
     assertEquals(await cmdSetup(t.c, [], {}, io), 0);
     return t.text();
   };
+  // Enter at "which way": the Keystand extension, the documented default
   ends(
     await run({ yes: true }),
-    /^… Not finished yet: Chrome still has to be paired$/,
-    /^Next: keystand pair playwright$/,
+    /^… Not finished yet: Chrome still needs the Keystand extension$/,
+    /^Next: add it from the Chrome Web Store \(steps: https:\/\/keystand\.dev\/setup\/\), then keystand pair <the 6-digit code its popup shows>$/,
   );
   ends(await run({}), /^✗ Not set up: you didn't allow/, /^Next: keystand consent$/);
   ends(await run({ consent: true, up: false }), /^✗ Not ready: Keystand isn't running$/, /^Next: keystand start$/);

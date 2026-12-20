@@ -44,8 +44,10 @@ plain words:
 3. What Keystand never does: type or read passwords, solve CAPTCHAs, pay or pick a paid plan, take phone/SMS codes,
    passkeys or authenticator codes, or give real personal data.
 4. You never see a key value: keys go to their stores, you get the variable name.
-5. Pairing the Playwright Extension is their own Copy click in Chrome: you may run `keystand pair playwright` and
-   explain it, they press Copy.
+5. Pairing Chrome is their own step, one of two ways: the Keystand extension (recommended; they add it from the
+   Chrome Web Store, steps at https://keystand.dev/setup/, then `keystand pair <the 6-digit code its popup shows>`) or
+   Microsoft's Playwright Extension (macOS and Windows; you may run `keystand pair playwright` and explain it, they
+   press Copy).
 
 Then answer for them: at a terminal type the answer, or with no terminal pass `--yes` (`keystand consent --yes`,
 `keystand setup --yes --autonomy <their 1/2/3>`, `keystand settings set ... --yes`); Keystand prints the same checklist

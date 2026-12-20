@@ -8,6 +8,72 @@ import { processes } from "../helper/chromeprocs.ts";
 export const PW_EXTENSION_ID = "mmlmfjhmonkocbjadbfplnigmagldckm";
 export const PW_STORE_URL = `https://chromewebstore.google.com/detail/playwright-extension/${PW_EXTENSION_ID}`;
 
+// ---------------------------------------------------------------- the two ways to let Keystand drive Chrome
+// Said the same way by `keystand setup`, `doctor`, `pair` (nothing paired yet) and the agent's `setup --yes`
+// (docs/browser-backend.md "The choice"). The Keystand extension is the documented default: it can only act on the sites
+// in recipes and asks for the fewest permissions. Playwright is macOS and Windows only.
+/** The website's setup steps. The Keystand extension's own Chrome Web Store address isn't written in this repo yet:
+ * this page is where people find it. */
+export const KEYSTAND_SETUP_URL = "https://keystand.dev/setup/";
+export const PAIR_EXT_CMD = "keystand pair <the 6-digit code its popup shows>";
+export const PAIR_PW_CMD = "keystand pair playwright";
+export type ChromeWay = "keystand" | "playwright";
+
+export interface ChromeWayInfo {
+  id: ChromeWay;
+  name: string;
+  why: string;
+  /** one line for setup's question */
+  short: string;
+  get: string;
+  next: string;
+}
+
+/** The ways this OS has, the recommended one first. */
+export function chromeWays(os: string): ChromeWayInfo[] {
+  const ext: ChromeWayInfo = {
+    id: "keystand",
+    name: "Keystand extension",
+    why: "recommended; it can only act on the sites in recipes and has the narrowest access to Chrome",
+    short: "recommended; acts only on the sites in recipes (a few newer revoke modes need 2)",
+    get: `add it to Chrome from the Chrome Web Store (steps: ${KEYSTAND_SETUP_URL})`,
+    next: PAIR_EXT_CMD,
+  };
+  if (os !== "darwin" && os !== "windows") return [ext];
+  ext.why += "; some newer revoke modes run only on Playwright"; // docs/browser-backend.md (engine 14 and 16)
+  return [ext, {
+    id: "playwright",
+    name: "Playwright Extension",
+    why: "Microsoft's; the token it gives can control your whole Chrome profile",
+    short: "Microsoft's; its token can control your whole Chrome profile",
+    get: `add it to Chrome from ${PW_STORE_URL} (or let the pair command open that page)`,
+    next: `${PAIR_PW_CMD}   (then click Copy in Chrome, or paste the token)`,
+  }];
+}
+
+/** The ways as plain lines, for a person reading a terminal or an agent relaying them. */
+export function chromeWayLines(os: string, indent = ""): string[] {
+  const ways = chromeWays(os);
+  const out = [
+    ways.length > 1
+      ? `${indent}Keystand drives your Chrome one of two ways. Pick one:`
+      : `${indent}Keystand drives your Chrome through the Keystand extension:`,
+  ];
+  ways.forEach((w, i) => {
+    out.push(`${indent}  ${i + 1}. ${w.name} (${w.why})`);
+    out.push(`${indent}     Get it: ${w.get}`);
+    out.push(`${indent}     Then:   ${w.next}`);
+  });
+  return out;
+}
+
+/** One `Next:` line naming both pair commands (or the one this OS has). */
+export function pairNext(os: string): string {
+  return chromeWays(os).length > 1
+    ? `${PAIR_EXT_CMD}   (Keystand extension), or ${PAIR_PW_CMD}`
+    : `${PAIR_EXT_CMD}   (get the Keystand extension: ${KEYSTAND_SETUP_URL})`;
+}
+
 export interface ChromeFound {
   /** Chrome's user-data folder */
   dir: string;

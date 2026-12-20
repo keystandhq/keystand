@@ -596,8 +596,8 @@ usage:
 
 first time
   keystand setup                  once on this computer (a person, at a terminal)
-  keystand pair playwright        connect Chrome with Microsoft's Playwright Extension
-  keystand pair <code>            or with the Keystand extension: the 6-digit code it shows
+  keystand pair <code>            connect Chrome, one of two ways: the Keystand extension (recommended), the code its popup shows
+  keystand pair playwright        or Microsoft's Playwright Extension (macOS, Windows): click Copy in Chrome
   keystand doctor                 is everything working? if not, what to do
 
 get keys

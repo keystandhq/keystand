@@ -103,10 +103,16 @@ export function refFor(cmd: string, r: Ref, uses: Uses): Ref {
 
 /** The first-time lines of `keystand help`, without the other way of pairing. */
 export function helpFor(text: string, uses: Uses): string {
-  if (uses === "playwright") return text.split("\n").filter((l) => !/keystand pair <code>/.test(l)).join("\n");
+  if (uses === "playwright") {
+    return text.split("\n").filter((l) => !/keystand pair <code>/.test(l))
+      .map((l) => l.replace(/or Microsoft's Playwright Extension \(macOS, Windows\)/, "connect Chrome"))
+      .join("\n");
+  }
   if (uses === "keystand") {
     return text.split("\n").filter((l) => !/^\s+keystand pair playwright/.test(l))
-      .map((l) => l.replace(/or with the Keystand extension: the 6-digit code/, "connect Chrome: the 6-digit code"))
+      .map((l) =>
+        l.replace(/connect Chrome, one of two ways: the Keystand extension \(recommended\),/, "connect Chrome:")
+      )
       .join("\n");
   }
   return text;

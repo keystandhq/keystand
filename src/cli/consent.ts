@@ -20,6 +20,7 @@ import { join } from "../core/path.ts";
 import type { Term } from "./settings.ts";
 import { done, failed } from "./outcome.ts";
 import { paint, type Ui } from "./ui.ts";
+import { pairNext } from "./chromes.ts";
 
 /** For an agent asked to set Keystand up (decided 2026-12-20): what it says to the user before it answers. */
 export const AGENT_SETUP_EXPLAIN = "first explain each step in plain words (Keystand drives their logged-in Chrome; " +
@@ -37,7 +38,8 @@ export const AGENT_SETUP_CHECKLIST: readonly string[] = [
   "Keystand never types or reads passwords, solves CAPTCHAs, pays or picks a paid plan, takes phone/SMS codes, " +
   "passkeys or authenticator codes, or gives real personal data.",
   "Your agent never sees a key value: keys go to your stores, the agent gets the variable name.",
-  "Pairing the Playwright Extension is your own Copy click in Chrome.",
+  "Pairing Chrome is your own step, one of two ways: the Keystand extension (recommended; the 6-digit code its popup " +
+  "shows) or the Playwright Extension (your Copy click in Chrome; macOS and Windows).",
 ];
 
 /** The checklist as plain lines under a heading (no terminal, no --json). */
@@ -56,7 +58,7 @@ async function nextStep(c: Ctx): Promise<string> {
     const d = JSON.parse(await readText(join(c.home, "browser.json")));
     if (d?.playwright?.profile) return "keystand init   (in your project folder)";
   } catch { /* nothing paired yet */ }
-  return Deno.build.os === "darwin" || Deno.build.os === "windows" ? "keystand pair playwright" : "keystand setup";
+  return pairNext(Deno.build.os); // nothing paired yet: the pair command for each way this OS has
 }
 
 type Flags = Record<string, string | true>;

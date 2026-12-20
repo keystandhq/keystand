@@ -480,7 +480,9 @@ export async function cmdInit(c: Ctx, pos: string[], f: Flags): Promise<number> 
     written: false,
   };
   if (!asJson && !(await setupRecord(c.home))) {
-    c.err("keystand: first time on this machine? Run keystand setup once (Chrome, approvals, your coding agent).");
+    c.err(
+      "keystand: first time on this machine? Run keystand setup once (Chrome: the Keystand extension or the Playwright Extension; approvals; your coding agent).",
+    );
   }
   const todo = w.changes || w.gitignore === "missing";
   if (!asJson) {

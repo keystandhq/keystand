@@ -4,12 +4,12 @@ Status: built (`src/cli/setup.ts`, tests `tests/deno/setup_test.ts`).
 
 Once per machine: `keystand setup`. Then, per project: `keystand init` ([onboarding-init.md](onboarding-init.md)).
 
-One screen, up to three questions. A question already answered is not shown, and the rest are renumbered:
+One screen, up to four questions. A question already answered is not shown, and the rest are renumbered:
 
 ```
 Keystand setup
 
-1/3  Let Keystand use your Chrome?
+1/4  Let Keystand use your Chrome?
 
      You're saying yes to three things:
 
@@ -20,7 +20,13 @@ Keystand setup
 
      Press Enter for yes to all three, or n for no:
 
-2/3  How much should Keystand do for you?
+2/4  Which way should Keystand drive your Chrome?
+
+     1  Keystand extension: recommended; acts only on the sites in recipes (a few newer revoke modes need 2)
+     2  Playwright Extension: Microsoft's; its token can control your whole Chrome profile
+     Press Enter for the Keystand extension, or type 2:
+
+3/4  How much should Keystand do for you?
 
      Your yes means Keystand does the sign-up clicking for you: sign in, sign up, accept terms,
      use emailed codes and magic links. It stops for passwords, CAPTCHAs, payment, phone codes,
@@ -32,25 +38,34 @@ Keystand setup
 
      Press Enter for 1, or type 2 or 3:
 
-3/3  Let Claude Code run keystand without asking you each time?
+4/4  Let Claude Code run keystand without asking you each time?
 
      Press Enter for yes, or n for no:
 
 Anonymous usage stats are on. Turn off: keystand settings set anonymous_telemetry off
 
-… Not finished yet: Chrome still has to be paired
-Next: keystand pair playwright
+… Not finished yet: Chrome still needs the Keystand extension
+Next: add it from the Chrome Web Store (steps: https://keystand.dev/setup/), then keystand pair <the 6-digit code its popup shows>
 ```
+
+With 2 it ends `… Not finished yet: Chrome still has to be paired` and `Next: keystand pair playwright`.
 
 Every yes/no question is the same: Enter or `y` is yes, `n` is no, and no answer at all (Ctrl-D) is no.
 
 1. **Chrome.** The same agreement the extension asks for on its setup page (`keystand consent` asks it alone, with the
    terms link; `keystand consent withdraw` takes it back). One line goes in `~/.keystand/consents.json`.
-2. **Approvals.** Enter or `1` is `trusted-defaults`, the same as `keystand settings set --all trusted-defaults`. `2`
+2. **Which way drives Chrome**, only while nothing is paired, on macOS and Windows, and asked once (kept as `browser`
+   in `~/.keystand/setup.json`). `1` (Enter, the documented default, [browser-backend.md](browser-backend.md)) is the
+   Keystand extension: it can only act on the sites in recipes and has the narrowest access; some newer revoke modes run
+   only on Playwright. `2` is Microsoft's Playwright Extension, whose token can control the whole Chrome profile. The
+   answer pairs nothing: the outcome line gives that way's pair command, and the last pairing decides which one runs.
+   Linux has only the Keystand extension, so it isn't asked there. Ctrl-D or three wrong answers: both ways are listed
+   at the end with both pair commands.
+3. **Approvals.** Enter or `1` is `trusted-defaults`, the same as `keystand settings set --all trusted-defaults`. `2`
    lets agents make keys and keeps sign-up and deleting on ask. `3` asks for all of it. This answer is the confirmation,
    so there is no second `yes`. It is asked once: a later `keystand setup` never changes it
    ([settings.md](settings.md)).
-3. **Claude Code**, only when `~/.claude/` exists or `claude` is on `PATH` and it doesn't allow keystand yet. Yes adds
+4. **Claude Code**, only when `~/.claude/` exists or `claude` is on `PATH` and it doesn't allow keystand yet. Yes adds
    exactly `Bash(keystand:*)` to `permissions.allow` in `~/.claude/settings.json`. The old file is copied to
    `settings.json.keystand-bak` first; indent, key order and trailing newline are kept; a symlink is written through;
    invalid JSON is refused. Undo: delete that entry. Other agents' settings are never touched.
@@ -89,16 +104,33 @@ is unchanged.
 
 ## Without a terminal, and `--json`
 
-An agent's shell (no TTY) or `--json` changes nothing and asks nothing. Text: a few lines on what is left for the human.
+An agent's shell (no TTY) or `--json` changes nothing and asks nothing. Text: a few lines on what is left for the human;
+with nothing paired, both ways to drive Chrome, each with how to get it and its pair command:
+
+```
+- Chrome isn't paired
+  Keystand drives your Chrome one of two ways. Pick one:
+    1. Keystand extension (recommended; it can only act on the sites in recipes and has the narrowest access to Chrome; some newer revoke modes run only on Playwright)
+       Get it: add it to Chrome from the Chrome Web Store (steps: https://keystand.dev/setup/)
+       Then:   keystand pair <the 6-digit code its popup shows>
+    2. Playwright Extension (Microsoft's; the token it gives can control your whole Chrome profile)
+       Get it: add it to Chrome from https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm (or let the pair command open that page)
+       Then:   keystand pair playwright   (then click Copy in Chrome, or paste the token)
+```
+
+`keystand doctor` and `keystand pair` / `pair list` say the same when nothing is paired. `setup --yes` (the user's
+agent, after explaining) prints these lines too and takes the Keystand extension, like Enter; pairing stays the user's
+step.
 
 `--json` (`keystand.setup/1`): `ran`, `helper`, `paired`, `profiles`, `settings`, `trustedDefaults`, `telemetry`,
-`claudeCode` (`detected`, `allowed`, `files` with `~`-relative paths, `snippet`) and `human`. Exit 2 while something is
+`claudeCode` (`detected`, `allowed`, `files` with `~`-relative paths, `snippet`), `human`, and with nothing paired
+`chromeWays` (`id`, `name`, `why`, `short`, `get`, `next` for each way). Exit 2 while something is
 left for the human (helper down, nothing paired, Claude Code without the rule), else 0.
 
 ## What it writes
 
 - `~/.keystand/setup.json` (0600) after a run at a terminal:
-  `{"schema": "keystand.setup/1", "at": ..., "version": ...}`. Nothing personal. `keystand init` (text) prints one line
+  `{"schema": "keystand.setup/1", "at": ..., "version": ..., "browser": "keystand"|"playwright"}`. Nothing personal. `keystand init` (text) prints one line
   suggesting `keystand setup` until this file exists.
 - On yes: `~/.claude/settings.json` and its `.keystand-bak` copy.
 - Through `settings`: `~/.keystand/config.json`, only after settings' own yes.

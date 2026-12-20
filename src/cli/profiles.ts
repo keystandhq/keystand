@@ -25,6 +25,7 @@ import { storeLabel } from "../helper/stores/verified.ts";
 import { userHome } from "../core/compat.ts";
 import { isWindows } from "../core/platform.ts";
 import { claudeFiles } from "./setup.ts";
+import { chromeWays, pairNext } from "./chromes.ts";
 import { doctorUpdateLine } from "./update.ts";
 import { localVersionReport } from "../helper/versions.ts";
 
@@ -419,9 +420,9 @@ export async function forThisBrowser(home: string, lines: Line[]): Promise<void>
 export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
   const lines: Line[] = [];
   const HOST = "127.0.0.1", PORT = Number(env("NEXT_PORT") || 8798) || 8798;
-  const pairCmd = Deno.build.os === "darwin" || Deno.build.os === "windows"
-    ? "keystand pair playwright"
-    : "keystand setup";
+  // nothing paired: both ways and their pair commands (the Keystand extension first, the documented default)
+  const pairCmd = pairNext(Deno.build.os);
+
   try {
     const [code, health] = await call(c.home, "GET", "/health", undefined, 3000);
     lines.push(
@@ -443,7 +444,12 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
           null,
         ]]
         : code === 200 && health && health.paired === 0
-        ? ["warn", "no Chrome is paired yet", pairCmd, ["Chrome isn't paired yet", `run \`${pairCmd}\``]]
+        ? ["warn", "no Chrome is paired yet", pairCmd, [
+          chromeWays(Deno.build.os).length > 1
+            ? "Chrome isn't paired yet: the Keystand extension (recommended) or the Playwright Extension"
+            : "Chrome isn't paired yet: it needs the Keystand extension",
+          `run \`${pairCmd}\``,
+        ]]
         : ["warn", "no Keystand extension connected", "open Chrome with the Keystand extension loaded", [
           "Chrome isn't connected to Keystand",
           "open Chrome with the Keystand extension loaded",

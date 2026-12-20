@@ -34,8 +34,14 @@ following the pairing (next section).
 
 ## The choice
 
-Today `keystand setup` step 1 pairs the Keystand extension. Two ways to drive Chrome should be one question there, asked
-once per machine and changeable later:
+Built 2026-12-21 (`src/cli/setup.ts`; the wording is `chromeWays` in `src/cli/chromes.ts`): while nothing is paired,
+`keystand setup` asks once, on macOS and Windows, "Which way should Keystand drive your Chrome?" (Enter = 1, the
+Keystand extension; 2 = the Playwright Extension), keeps the answer as `browser` in `~/.keystand/setup.json` and ends
+with that way's pair command. It pairs nothing: the last pairing still decides. Linux has only the extension, so no
+question. With no terminal, `--json` (`chromeWays`), `doctor` and `pair list` with nothing paired, both ways are listed
+with how to get each and its pair command; `setup --yes` (the user's agent) takes the Keystand extension. The
+extension's own Chrome Web Store address isn't in this repo yet: the text points to https://keystand.dev/setup/ for it.
+The design it came from:
 
 |                            | Keystand extension (default)                                 | Playwright Extension                                                                                              |
 | -------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |

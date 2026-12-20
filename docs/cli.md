@@ -98,11 +98,14 @@ keystand pair playwright   # finds the Chromes that have the Playwright Extensio
 keystand pair playwright --profile Default --chrome-dir "C:\chromes\work"   # or name the Chrome: its profile folder and its user-data folder
 keystand pair playwright --profile "Profile 1"   # the token goes to the Keychain / Credential Manager / secret-tool
 keystand pair playwright --to file:PATH|doppler:project=P,config=C|keychain   # or choose where
-keystand setup [--json] [--yes [--autonomy 1|2|3]]   # once per machine: consent, what agents may do without asking, and
+keystand setup [--json] [--yes [--autonomy 1|2|3]]   # once per machine: consent, which way drives Chrome (the Keystand
+                                     # extension, Enter, or the Playwright Extension; macOS/Windows; asked once while
+                                     # nothing is paired), what agents may do without asking, and
                                      # Bash(keystand:*) in Claude Code's permissions.allow after a TTY yes
                                      # (--json / no terminal: report + snippet + checklist, writes nothing; docs/setup.md)
                                      # --yes with no terminal: your agent answers consent and the 1/2/3 choice (default 1)
-                                     # after explaining the steps, recorded answered_by "agent"; never the Claude Code rule
+                                     # after explaining the steps, recorded answered_by "agent"; never the Claude Code rule;
+                                     # Chrome: the Keystand extension (both ways and their pair commands are printed)
 keystand tour [deepgram|weather] [--city NAME] [--profile EMAIL] [--json] [--reset]
                                      # first run: get a first key, then use it once (docs below). Deepgram says one
                                      # line (audio saved under ~/.keystand/tour, Play button on the setup page);
@@ -299,7 +302,9 @@ keystand rowclick <siteKeyId> "<text>" [--confirm text|NONE] [--name KEYNAME]   
 keystand openlink "<text>" | tabs | closetabs [hosts] | tidytabs | clear   # the session's domains only
 keystand save <site> [--var V]         # write your own recipe from the learn session (= learn finish)
 keystand pair <code> | pair list | pair revoke <profile|--all>   # pair the extension with this helper: <code> is
-                                     # the 6-digit code the Keystand setup page (or the Keystand popup) shows
+                                     # the 6-digit code the Keystand setup page (or the Keystand popup) shows;
+                                     # `pair` / `pair list` with nothing paired lists both ways (this one and
+                                     # `pair playwright`), how to get each, and both pair commands
 keystand signin [--route sso|email|autofill|auto] [--email-from S]   # sign in on the session tab (policy-gated)
 keystand debug screenshot <file.png>   # human only: a PNG of the session tab, keys covered
 # learning and healing (docs/recipes.md#teaching-a-new-site)

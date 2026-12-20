@@ -1,7 +1,9 @@
 // `keystand setup [--json]`: the one-time first run on a machine (docs/setup.md). Then `keystand init` per project.
-// At a terminal it is up to three one-screen questions, only the ones still open, numbered as shown: 1. the consent
-// to automation, 2. approvals (keep, or the trusted-defaults preset through `settings set --all` and its own TTY yes),
-// 3. Claude Code: add exactly Bash(keystand:*) to permissions.allow of the user settings, only on a typed yes. A helper
+// At a terminal it is up to four one-screen questions, only the ones still open, numbered as shown: 1. the consent
+// to automation, 2. which way drives Chrome (nothing paired yet, macOS/Windows, asked once): the Keystand extension
+// (Enter, the documented default) or the Playwright Extension; it pairs nothing, the outcome names the pair command,
+// 3. approvals (keep, or the trusted-defaults preset through `settings set --all` and its own TTY yes), 4. Claude Code:
+// add exactly Bash(keystand:*) to permissions.allow of the user settings, only on a typed yes. A helper
 // that isn't running, start at sign-in and an extension waiting to pair get one short question each before them.
 // Without a terminal (an agent's shell) or with --json it changes nothing: it reports where the machine stands, prints
 // the checklist an agent tells the user first, and exits 2 while something is left. With --yes too (decided
@@ -11,6 +13,15 @@
 // Writes: ~/.keystand/setup.json (when it ran and which version; nothing personal), and, on yes, the user's Claude Code
 // settings file (after a copy to settings.json.keystand-bak). Never the agent's other settings, never anything broader.
 import { readBrowser } from "./browser.ts";
+import {
+  type ChromeWay,
+  chromeWayLines,
+  chromeWays,
+  KEYSTAND_SETUP_URL,
+  PAIR_EXT_CMD,
+  PAIR_PW_CMD,
+  pairNext,
+} from "./chromes.ts";
 import * as fs from "../core/fs.ts";
 import { dirname, join, resolve } from "../core/path.ts";
 import { userHome } from "../core/compat.ts";
@@ -67,7 +78,7 @@ export interface SetupIO {
 }
 
 /** The website's setup steps: where to get the extension and what to do with it. */
-export const SETUP_URL = "https://keystand.dev/setup/";
+export const SETUP_URL = KEYSTAND_SETUP_URL;
 
 async function openPage(url: string): Promise<boolean> {
   try {
@@ -318,6 +329,11 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
   const tty = !asJson && io.term.stdinTty() && io.term.stdoutTty();
   if (!tty && flags["--yes"] === true) return await agentSetup(c, io, flags, asJson);
   const st = await gather(c, io);
+  const os = io.os ?? Deno.build.os;
+  const playwrightOs = os === "darwin" || os === "windows";
+  const br = await readBrowser(c.home);
+  const pw = br.backend === "playwright" && br.playwright ? br.playwright : null;
+  const needChrome = !pw && !st.paired.length;
   const left = st.helper !== "running" || !st.paired.length || (TERMINAL_CONSENT_REQUIRED && !st.consent) ||
     (st.claude.detected && !st.claude.allowed);
   if (asJson) {
@@ -332,6 +348,7 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
         settings: st.settings,
         trustedDefaults: st.preset,
         telemetry: st.telemetry,
+        ...(needChrome ? { chromeWays: chromeWays(os) } : {}),
         claudeCode: {
           detected: st.claude.detected,
           allowed: st.claude.allowed,
@@ -354,11 +371,7 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
     if (raw === null) T.note({ kind: "cancelled" }); // Ctrl-C or Ctrl-D at the question
     return (raw ?? "").trim();
   };
-  const os = io.os ?? Deno.build.os;
-  const playwrightOs = os === "darwin" || os === "windows";
   let s = st;
-  const br = await readBrowser(c.home);
-  const pw = br.backend === "playwright" && br.playwright ? br.playwright : null;
   let autostartChoice: string | undefined = (await setupRecord(c.home))?.autostart;
   // asked once: after an answer, a later `keystand setup` must not loosen it on a stray Enter
   let autonomy: string | undefined = (await setupRecord(c.home))?.autonomy;
@@ -368,7 +381,10 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
   if (!tty) {
     if (s.helper !== "running") c.out("- Keystand isn't running");
     if (!s.consent) c.out("- You haven't allowed Keystand to use your Chrome");
-    if (!pw && !s.paired.length) c.out(playwrightOs ? "- Chrome isn't paired" : `- Chrome isn't paired: ${SETUP_URL}`);
+    if (needChrome) {
+      c.out("- Chrome isn't paired");
+      for (const l of chromeWayLines(os, "  ")) c.out(l);
+    }
     if (s.claude.detected && !s.claude.allowed) c.out("- Claude Code asks before every keystand command");
     if (left) {
       for (const l of checklistLines()) c.out(l);
@@ -430,7 +446,23 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
 
   // the questions still open, numbered as they are shown
   const cl = s.claude;
-  const steps = [!s.consent, !s.preset && !autonomy, cl.detected && !cl.allowed];
+  const ways = chromeWays(os);
+  // which way drives Chrome: asked while nothing is paired and there is a choice (Linux has only the extension), and
+  // asked once, like the 1/2/3 choice: a later setup keeps the answer (the pairing itself decides which one runs)
+  const had = (await setupRecord(c.home))?.browser;
+  let browser: ChromeWay | undefined = pw || s.paired.length
+    ? undefined
+    : ways.length === 1
+    ? "keystand"
+    : had === "keystand" || had === "playwright"
+    ? had
+    : undefined;
+  const steps = [
+    !s.consent,
+    !pw && !s.paired.length && !browser,
+    !s.preset && !autonomy,
+    cl.detected && !cl.allowed,
+  ];
   const total = steps.filter(Boolean).length;
   let n = 0;
   const head = () => `${++n}/${total}  `;
@@ -442,6 +474,23 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
     c.out("");
   }
   if (steps[1]) {
+    c.out(`${head()}${sty("Which way should Keystand drive your Chrome?", "bold")}`);
+    c.out("");
+    for (const [i, w] of ways.entries()) c.out(`${pad}${sty(String(i + 1), "cyan")}  ${w.name}: ${w.short}`);
+    for (let i = 0; i < 3 && !browser; i++) {
+      const raw = io.term.ask(`${pad}Press Enter for the Keystand extension, or type 2:`);
+      if (raw === null) { // Ctrl-C or Ctrl-D: both ways are listed again at the end
+        T.note({ kind: "cancelled" });
+        break;
+      }
+      const a = raw.trim() || "1";
+      if (a === "1") browser = "keystand";
+      else if (a === "2") browser = "playwright";
+      else c.out(`${pad}Type 1 or 2.`);
+    }
+    c.out("");
+  }
+  if (steps[2]) {
     c.out(`${head()}${sty("How much should Keystand do for you?", "bold")}`);
     c.out("");
     c.out(`${pad}Your yes means Keystand does the sign-up clicking for you: sign in, sign up, accept terms,`);
@@ -464,7 +513,7 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
     if (autonomy) c.out(`${pad}Saved. Change it any time: keystand settings`);
     c.out("");
   }
-  if (steps[2]) {
+  if (steps[3]) {
     const path = userSettings(io.home), shown = tilde(path, io.home);
     c.out(`${head()}${sty("Let Claude Code run keystand without asking you each time?", "bold")}`);
     c.out("");
@@ -494,16 +543,27 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
     c.out(`Need an API?  ${sty("keystand search text to speech", "blue")}`);
     c.out('Or just ask your agent: "add text to speech to my app"');
     done(c, "Keystand is set up", "keystand init   (in your project folder)");
-  } else if (playwrightOs) {
-    done(c, "Not finished yet: Chrome still has to be paired", "keystand pair playwright", "wait");
-  } else {
+  } else if (browser === "playwright") {
+    done(c, "Not finished yet: Chrome still has to be paired", PAIR_PW_CMD, "wait");
+  } else if (browser === "keystand" && playwrightOs) {
+    done(
+      c,
+      "Not finished yet: Chrome still needs the Keystand extension",
+      `add it from the Chrome Web Store (steps: ${SETUP_URL}), then ${PAIR_EXT_CMD}`,
+      "wait",
+    );
+  } else if (browser === "keystand") {
     const opened = io.open ? await io.open(SETUP_URL) : false;
     done(
       c,
       "Not finished yet: Chrome still needs the Keystand extension",
-      opened ? "follow the steps in the page that just opened" : `follow the steps at ${SETUP_URL}`,
+      (opened ? "follow the steps in the page that just opened" : `follow the steps at ${SETUP_URL}`) +
+        `, then ${PAIR_EXT_CMD}`,
       "wait",
     );
+  } else {
+    for (const l of chromeWayLines(os)) c.out(l);
+    done(c, "Not finished yet: Chrome still has to be paired", pairNext(os), "wait");
   }
   await fs.mkdirp(c.home, 0o700);
   await fs.writeAtomic0600(
@@ -516,6 +576,7 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
         version: VERSION,
         ...(autostartChoice ? { autostart: autostartChoice } : {}),
         ...(autonomy ? { autonomy } : {}),
+        ...(browser ? { browser } : {}),
       },
       null,
       2,
@@ -527,7 +588,9 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
 /** `setup --yes` with no terminal (or --json): the user's own agent answers setup's questions for them, after telling
  * them the checklist (decided 2026-12-20). Records the consent and the 1/2/3 choice as answered by the agent (never a
  * person, never the terminal). Only the command line's --yes and --autonomy answer: never an env var or a project file.
- * The Claude Code permission, the helper start, the extension code and start-at-login are left as they are. */
+ * The Claude Code permission, the helper start, the extension code and start-at-login are left as they are. With nothing
+ * paired, the way to drive Chrome is the documented default (the Keystand extension); both ways are printed with their
+ * pair command, and pairing is the user's own step either way. */
 async function agentSetup(c: Ctx, io: SetupIO, flags: Flags, asJson: boolean): Promise<number> {
   const raw = flags["--autonomy"];
   const choice = raw === undefined ? "1" : String(raw);
@@ -551,11 +614,19 @@ async function agentSetup(c: Ctx, io: SetupIO, flags: Flags, asJson: boolean): P
     autonomyNow = "recorded";
   }
   const st = await gather(c, io);
+  const os = io.os ?? Deno.build.os;
   const left: string[] = [];
   if (st.helper !== "running") left.push("start Keystand: keystand start");
   const br = await readBrowser(c.home);
-  if (!(br.backend === "playwright" && br.playwright) && !st.paired.length) {
-    left.push("pair Chrome: keystand pair playwright (the user presses Copy in Chrome)");
+  const needChrome = !(br.backend === "playwright" && br.playwright) && !st.paired.length;
+  // --yes takes the default, like Enter; a way the user already chose at a terminal is kept
+  const browser: ChromeWay | null = needChrome ? (rec?.browser === "playwright" ? "playwright" : "keystand") : null;
+  if (needChrome) {
+    left.push(
+      `pair Chrome: ${PAIR_EXT_CMD} (the Keystand extension, recommended; get it from the Chrome Web Store, steps: ` +
+        `${SETUP_URL})` +
+        (chromeWays(os).length > 1 ? `, or ${PAIR_PW_CMD} (the user presses Copy in Chrome)` : ""),
+    );
   }
   if (st.claude.detected && !st.claude.allowed) {
     left.push("let Claude Code run keystand without asking: the user runs keystand setup at a terminal");
@@ -570,6 +641,7 @@ async function agentSetup(c: Ctx, io: SetupIO, flags: Flags, asJson: boolean): P
         at: io.now().toISOString(),
         version: VERSION,
         ...(autonomy ? { autonomy } : {}),
+        ...(browser ? { browser } : {}),
         answered_by: "agent",
       },
       null,
@@ -585,6 +657,7 @@ async function agentSetup(c: Ctx, io: SetupIO, flags: Flags, asJson: boolean): P
         consent,
         autonomy: autonomy ?? null,
         autonomyNow,
+        ...(browser ? { browser, chromeWays: chromeWays(os) } : {}),
         left,
       },
       null,
@@ -598,6 +671,7 @@ async function agentSetup(c: Ctx, io: SetupIO, flags: Flags, asJson: boolean): P
       autonomyNow === "recorded" ? `${choice}, answered by your agent (--autonomy ${choice})` : "already chosen"
     }`,
   );
+  if (needChrome) { for (const l of chromeWayLines(os)) c.out(l); }
   for (const l of left) c.out(`Still to do: ${l}`);
   done(
     c,
