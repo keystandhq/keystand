@@ -388,7 +388,7 @@ export async function cmdDiscover(c: Ctx, pos: string[], f: Flags): Promise<numb
           c,
           result("error", {
             site,
-            error: "Cloudflare discover needs the API module (keystand get cloudflare --label keystand-token-creator)",
+            error: "Cloudflare discover needs the API module (keystand get cloudflare --creator)",
           }),
         );
         return 1;
@@ -403,7 +403,7 @@ export async function cmdDiscover(c: Ctx, pos: string[], f: Flags): Promise<numb
           ...result("needs_human", {
             site,
             error: (x as Error).message,
-            human: human("keystand get cloudflare --label keystand-token-creator"),
+            human: human("keystand get cloudflare --creator"),
           }),
           schema: "keystand.discover/1",
         };

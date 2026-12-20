@@ -105,7 +105,7 @@ export function deadByCheck(e: Obj): boolean {
   return Number.isFinite(made) && Number.isFinite(seen) && seen - made >= STRIKE_GAP_MS;
 }
 
-import { cleanAccounts, CREATOR_ONLY_NOTE, CREATOR_VAR, isCreatorRequest } from "./apimint/cloudflare.ts";
+import { cleanAccounts, CREATOR_NOTE, CREATOR_VAR, isCreatorRequest } from "./apimint/cloudflare.ts";
 
 type Obj = Record<string, any>;
 type Res = [number, Obj];
@@ -456,8 +456,8 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
     }
     recipe = cr;
   }
-  // The Cloudflare token creator goes only to the recovery store (Keychain / secret-tool), never to .env or another
-  // store, whoever asked for it (the creator stage of get cloudflare, up, finish by hand).
+  // The Cloudflare token creator goes to the project's stores like any key (changed by the maintainer 2026-12-20; it
+  // used to be the recovery store only), always as CLOUDFLARE_TOKEN_CREATOR so an app never picks it up.
   const creatorRun = isCreatorRequest(site, b.label);
   if (creatorRun) b.var = CREATOR_VAR;
   const rvar = recipe.envVar;
@@ -475,17 +475,6 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
   } catch (x) {
     if (x instanceof ConfigError) return [400, { error: `~/.keystand/config.json: ${x.message}` }];
     throw x;
-  }
-  if (creatorRun) {
-    const rec = fl.cfg.recovery();
-    if (!rec) {
-      closeFlow(fl);
-      return [400, {
-        error: "the Cloudflare token creator is kept only in the recovery store (Keychain / secret-tool), " +
-          "and this machine has none",
-      }];
-    }
-    b.to = rec;
   }
   try {
     let label = "";
@@ -952,7 +941,7 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
       await fl.addEvent(res.key_id, "mint approved by setting", `(${mintApprovedBy})`).catch(() => {});
     }
     for (const k of Object.keys(seen)) delete seen[k];
-    if (creatorRun) res.notes = [...(res.notes ?? []), CREATOR_ONLY_NOTE];
+    if (creatorRun) res.notes = [...(res.notes ?? []), CREATOR_NOTE];
     return [200, { ok: ["ok", "partial"].includes(res.status), result: res }];
   } finally {
     closeFlow(fl);

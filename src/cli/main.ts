@@ -544,11 +544,12 @@ usage:
   keystand recipes | sites [test <site>|--all] | recipe test --all
   keystand recipe rm <site> | recipe submit <site> | recipe pull [--snapshot DIR]
   keystand recipe bundle [--out dist] [--include-drafts] [--version YYYYMMDDHHMM] [--commit SHA]
-  keystand get cloudflare [--preset wrangler | --perm p] [--scope k=v] [--account LOGIN] [--paste]   no --perm: the wrangler preset (+ CLOUDFLARE_ACCOUNT_ID);
-                          no token creator for that login yet: makes it first in the browser (Keychain only), then the token through the API;
-                          --paste: a person at a terminal pastes the creator instead; --label keystand-token-creator: only the creator
+  keystand get <site> --creator [--paste]   step 1 for a site minted through its own API (recipe apiMint; today: cloudflare):
+                          make or check its master key (the browser; --paste: a person at a terminal), kept in the project's stores
+  keystand get cloudflare --creator [--account LOGIN] [--paste]   step 1: the token creator, as CLOUDFLARE_TOKEN_CREATOR
+  keystand get cloudflare [--preset wrangler | --perm p] [--scope k=v] [--account LOGIN]   step 2, through the API (no browser);
+                          no --perm: the wrangler preset (+ CLOUDFLARE_ACCOUNT_ID); no creator yet: needs_human with step 1
   keystand cloudflare ids [--account LOGIN] [--json]   the account ids Keystand can find; what the creator can read; pass ids with --scope account=ID zone=ID
-  keystand cloudflare setup   deprecated: runs get cloudflare --label keystand-token-creator
   keystand gmail          the Python build's Gmail-API commands are not ported: it points to signin --route email
   keystand learn start <site> [--start-url U] [--domains D] | learn mint <ref> [--prefix P] | learn finish [--env-var V]
   keystand learn test <site> [--done] | learn undo | learn show      (learning by recording)

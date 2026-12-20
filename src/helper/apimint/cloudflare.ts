@@ -4,11 +4,11 @@
 //     keystand get cloudflare --perm r2:edit --scope bucket=media --label media-uploader
 //
 // A "token creator" token (User > API Tokens > Edit, the dashboard's "Create additional tokens" template) is kept in
-// the recovery store and tracked in the ledger as site "cloudflare", label CREATOR_LABEL, perms ["api_tokens:edit"].
-// It is made by the first `keystand get cloudflare ...` that finds none for its Cloudflare login (the browser recipe,
-// then the requested token through the API in the same command; getWithCreator), or pasted by a person at a terminal
-// (`get cloudflare --paste`). `keystand cloudflare setup` is a deprecated alias. With it Keystand calls
-// (https://api.cloudflare.com/client/v4 only):
+// the project's stores like any key (variable CLOUDFLARE_TOKEN_CREATOR, never CLOUDFLARE_API_TOKEN; changed by the
+// maintainer 2026-12-20, it used to be the recovery store only) and tracked in the ledger as site "cloudflare", label
+// CREATOR_LABEL, perms ["api_tokens:edit"]. Two explicit steps (cliGet): step 1 `keystand get cloudflare --creator`
+// makes it (the browser recipe; `--paste`: a person at a terminal), step 2 `keystand get cloudflare --perm ...` makes
+// tokens with it. With it Keystand calls (https://api.cloudflare.com/client/v4 only):
 //
 //     GET    /user/tokens/permission_groups   ids, names, scopes (cached in <keystand home>/cloudflare.json)
 //     GET    /accounts, /zones?name=          resolve account=<name>, zone=<domain> (optional)
@@ -669,12 +669,12 @@ export function cleanAccounts(raw: unknown): Array<{ id: string; name: string }>
   return [...out].map(([id, name]) => ({ id, name }));
 }
 
-/** Is this `get` minting Keystand's Cloudflare token creator? It goes only to the recovery store. */
+/** Is this `get` minting Keystand's Cloudflare token creator? Its variable is always CREATOR_VAR. */
 export function isCreatorRequest(site: string, label: unknown): boolean {
   return site === SITE && typeof label === "string" && CREATOR_LABELS.includes(label);
 }
-export const CREATOR_ONLY_NOTE = "the Cloudflare token creator is kept only in the recovery store (Keychain / " +
-  "secret-tool), never in .env or another store";
+export const CREATOR_NOTE = "the Cloudflare token creator went to this project's stores like any key, as " +
+  `${CREATOR_VAR} (never CLOUDFLARE_API_TOKEN, so an app doesn't pick it up); Keystand never prints it`;
 
 /** What a token creator answers to (lowercase): its Cloudflare login, its Chrome profile, and the ids and names of
  * the Cloudflare accounts it can see. */
@@ -899,7 +899,7 @@ export class Cloudflare {
     } catch (x) {
       if (!(x instanceof StoreError || x instanceof InvalidIdent)) throw x;
       throw new CFError(
-        `the token-creator token couldn't be read from the recovery store (${x.message})`,
+        `the token-creator token couldn't be read from its store (${x.message})`,
         "needs_human",
         creatorCommand(this.want),
       );
@@ -1575,11 +1575,13 @@ export class Cloudflare {
   }
 
   // -- bootstrap (paste) --
-  /** Verify a pasted creator token, store it (recovery store + ledger), cache groups/accounts. */
+  /** Verify a pasted creator token, store it (the project's stores, as `keystand import` does + ledger), cache
+   * groups/accounts. */
   async importCreator(
     token: Secret,
     account: string | null = null,
     replace: Entry | null = null,
+    where: { start?: string | null; envFile?: string | null } = {},
   ): Promise<Record<string, any>> {
     const c = this.client(token);
     let v: any;
@@ -1604,7 +1606,8 @@ export class Cloudflare {
     if (want && HEX32.test(want) && !listed.some((a) => a.id === want)) listed.push({ id: want, name: "" });
     const old = replace ?? await this.replaces(want, listed);
     const res = await this.fl.importKey(SITE, token, {
-      keychainOnly: true,
+      start: where.start ?? null,
+      envFile: where.envFile ?? null,
       varName: CREATOR_VAR,
       label: (await this.liveCreators()).length ? null : CREATOR_LABEL, // set below: one creator per login
       perms: CREATOR_PERMS,
@@ -1731,7 +1734,7 @@ export const ID_HELP =
 
 export const SETUP_STEPS =
   `Cloudflare: give Keystand a "token creator" token (once). Keystand uses it only to create, read back and
-delete the tokens you ask for; it stays in your recovery store and is never printed.
+delete the tokens you ask for; it is kept in your stores like any key and is never printed.
 
   1. Open https://dash.cloudflare.com/profile/api-tokens and click "Create Token".
   2. Use the "Create Additional Tokens" template (permission: User > API Tokens > Edit).
@@ -1816,11 +1819,11 @@ export async function runGet(fl: Flow, o: {
   }
 }
 
-/** The creator stage of `keystand get cloudflare` (and the deprecated `cloudflare setup`): reuse a working creator;
- * else the browser recipe (browser(): the recipe's run, delivered only to the recovery store); else (or with --paste)
+/** Step 1, `keystand get cloudflare --creator`: reuse a working creator; else the browser recipe (browser(): the
+ * recipe's run, delivered to the project's stores like any key); else (or with --paste)
  * show the steps and read the token at the hidden prompt, only when canPrompt (a person at a terminal); without one,
  * needs_human with reason CREATOR_NEEDED / PASTE_NEEDS_TTY and the exact next command. Returns keystand.result/1. */
-export async function cliSetup(cf: Cloudflare, o: {
+export async function creatorStep(cf: Cloudflare, o: {
   browser?: (() => Promise<Record<string, any> | null>) | null;
   paste?: boolean;
   account?: string | null;
@@ -1828,6 +1831,9 @@ export async function cliSetup(cf: Cloudflare, o: {
   say: (m: string) => void;
   /** a person at a terminal can answer the hidden prompt (false: an agent, a pipe; never prompt, --paste refused) */
   canPrompt?: boolean;
+  /** the project a pasted creator is stored for (its cwd and .env) */
+  start?: string | null;
+  envFile?: string | null;
 }): Promise<Record<string, any>> {
   const { say, account = null, paste = false, browser = null, canPrompt = true } = o;
   const want = account ? account.trim().toLowerCase() : null;
@@ -1928,7 +1934,7 @@ export async function cliSetup(cf: Cloudflare, o: {
   if (!tok || !tok.truthy) return result("error", { site: SITE, error: "no token given" });
   let res: Record<string, any>;
   try {
-    res = await cf.importCreator(tok, account, e);
+    res = await cf.importCreator(tok, account, e, { start: o.start ?? null, envFile: o.envFile ?? null });
   } catch (x) {
     if (x instanceof CFError) return result("error", { site: SITE, error: x.message });
     throw x;
@@ -1944,14 +1950,13 @@ export async function cliSetup(cf: Cloudflare, o: {
   return res;
 }
 
-/** Reason codes of the creator stage of `get cloudflare` (a needs_human result's `reason`). */
+/** Reason codes (a needs_human result's `reason`): step 2 found no creator; --paste with nobody at a terminal. */
 export const CREATOR_NEEDED = "cloudflare_creator_needed";
 export const PASTE_NEEDS_TTY = "paste_needs_tty";
 
-/** The command that makes (or checks) the token creator alone, for `--account` when one was named. */
+/** Step 1, the command that makes (or checks) the token creator; `--account` when one was named. */
 export function creatorCommand(account: string | null = null, paste = false): string {
-  return `keystand get cloudflare --label ${CREATOR_LABEL}${account ? ` --account ${account}` : ""}` +
-    (paste ? " --paste" : "");
+  return `keystand get cloudflare --creator${account ? ` --account ${account}` : ""}` + (paste ? " --paste" : "");
 }
 
 function pasteNeedsTty(account: string | null): Record<string, any> {
@@ -1968,8 +1973,8 @@ function pasteNeedsTty(account: string | null): Record<string, any> {
   };
 }
 
-/** The creator stage stopped (the browser leg didn't make a creator, and nobody can be asked to paste one). The
- * browser's own needs_human (a sign-in, an approval) is kept; the reason and the exact next command are added. */
+/** Step 1 didn't make a creator (the browser leg made nothing and nobody can be asked to paste one). The browser's
+ * own needs_human (a sign-in, an approval) is kept; the reason and the exact next command are added. */
 function creatorNeeded(account: string | null, browserRes: Record<string, any> | null): Record<string, any> {
   const then = creatorCommand(account);
   const base = browserRes && browserRes.status === "needs_human" && browserRes.human
@@ -1977,23 +1982,41 @@ function creatorNeeded(account: string | null, browserRes: Record<string, any> |
     : result("needs_human", {
       site: SITE,
       human: human(
-        "Keystand needs its Cloudflare token creator first and couldn't make it in the browser" +
+        "Keystand couldn't make its Cloudflare token creator in the browser" +
           (browserRes?.error ? ` (${browserRes.error})` : "") +
-          `; run \`${then}\` again (it uses the browser), or a person runs \`${creatorCommand(account, true)}\` ` +
-          "at a terminal to paste one",
+          `; run \`${then}\` again, or a person runs \`${creatorCommand(account, true)}\` at a terminal to paste one`,
         then,
       ),
     });
   return { ...base, site: SITE, reason: CREATOR_NEEDED };
 }
 
-/** `keystand get cloudflare ...`, the only way in. With a token creator for this Cloudflare login, the token is made
- * through the API (no browser). Without one, the creator stage runs first (cliSetup: the browser recipe, delivered
- * only to the recovery store; `--paste`: a person's hidden prompt), then the requested token in the same command.
- * `--label keystand-token-creator` runs the creator stage alone: the creator is never handed out. */
-export async function getWithCreator(
+/** Step 2 with no creator for this login: never a browser; the exact step-1 command. */
+function noCreator(account: string | null): Record<string, any> {
+  return {
+    ...result("needs_human", {
+      site: SITE,
+      human: human(
+        `Keystand has no Cloudflare token creator${account ? ` for ${account}` : ""} yet: make it first ` +
+          "(the browser; it goes to this project's stores like any key), then run this command again",
+        creatorCommand(account),
+      ),
+      notes: ["nothing was made"],
+    }),
+    reason: CREATOR_NEEDED,
+  };
+}
+
+/** `keystand get cloudflare ...` (decided 2026-12-20 by the maintainer: two explicit steps, the standard for every
+ * apiMint site). Step 1, `creator: true` (`--creator`, or `--label keystand-token-creator`): make or check the token
+ * creator (creatorStep: the browser recipe, delivered to the project's stores like any key; `--paste`: a person's
+ * hidden prompt), and record its account ids. Step 2, anything else: the token through the API, reading the creator
+ * back from its stores (ledger pointers, in memory only); with no creator, needs_human with the step-1 command and no
+ * browser. The creator is never handed out. */
+export async function cliGet(
   fl: Flow,
   o: Parameters<typeof runGet>[1] & {
+    creator?: boolean;
     browser?: (() => Promise<Record<string, any> | null>) | null;
     paste?: boolean;
     readToken?: (() => Promise<Secret | null>) | null;
@@ -2001,10 +2024,8 @@ export async function getWithCreator(
     canPrompt?: boolean;
   },
 ): Promise<Record<string, any>> {
-  const say = o.say ?? (() => {});
-  const creatorOnly = CREATOR_LABELS.includes(o.label as string);
+  const creatorStepOnly = !!o.creator || CREATOR_LABELS.includes(o.label as string);
   const canPrompt = !!o.canPrompt && !!o.readToken;
-  if (o.paste && !canPrompt) return pasteNeedsTty(o.account ?? null);
   const cf = new Cloudflare(fl, {
     fetchFn: o.fetchFn,
     clock: o.clock,
@@ -2012,14 +2033,13 @@ export async function getWithCreator(
     hints: o.hints,
     detectAccounts: o.detectAccounts,
   });
-  if (creatorOnly && (splitPerms(o.perms).length || o.preset || o.keyId || o.format)) {
-    return result("error", {
-      site: SITE,
-      error: `${CREATOR_LABEL} is Keystand's own token creator: it takes no --perm, --preset, --id or --format. ` +
-        `Ask for a token with its own --label`,
-    });
-  }
-  if (!creatorOnly && !o.paste) {
+  if (!creatorStepOnly) {
+    if (o.paste) {
+      return result("error", {
+        site: SITE,
+        error: `--paste gives Keystand its token creator: ${creatorCommand(o.account ?? null, true)}`,
+      });
+    }
     let e: Entry | null;
     try {
       e = await cf.creatorEntry();
@@ -2031,39 +2051,42 @@ export async function getWithCreator(
       if (x instanceof CFError) return asResult(x);
       throw x;
     }
-    if (e) return await runGet(fl, o); // a creator for this login: the API only, no browser
+    if (!e) return noCreator(o.account ?? null);
+    // the creator is read back from its stores by ledger pointer: a project .env needs this project to find it
+    if (!fl.here && o.cwd) {
+      const env = o.env === undefined ? ".env" : o.env;
+      fl.here = await Project.at(fl.cfg, { start: o.cwd, envFile: env ? resolvePath(env) : null });
+    }
+    return await runGet(fl, o); // step 2: the API only, no browser
   }
-  const stage = await cliSetup(cf, {
+  if (o.label && !CREATOR_LABELS.includes(o.label)) {
+    return result("error", { site: SITE, error: "--creator takes no --label (the creator is labelled by Keystand)" });
+  }
+  if (splitPerms(o.perms).length || o.preset || o.keyId || o.format) {
+    return result("error", {
+      site: SITE,
+      error: "the token creator (--creator) takes no --perm, --preset, --id or --format: make it first, then ask " +
+        "for your token with a second `keystand get cloudflare ...`",
+    });
+  }
+  if (o.paste && !canPrompt) return pasteNeedsTty(o.account ?? null);
+  const res = await creatorStep(cf, {
     browser: o.browser ?? null,
     paste: !!o.paste,
     account: o.account ?? null,
     readToken: o.readToken ?? (() => Promise.resolve(null)),
-    say,
+    say: o.say ?? (() => {}),
     canPrompt,
+    start: o.cwd ?? null,
+    envFile: o.env === undefined ? resolvePath(".env") : o.env ? resolvePath(o.env) : null,
   });
-  if (creatorOnly) {
-    stage.notes = [...(stage.notes ?? []), CREATOR_ONLY_NOTE];
-    return stage;
+  if (["ok", "partial"].includes(res.status)) {
+    res.notes = [
+      ...(res.notes ?? []),
+      CREATOR_NOTE,
+      "next: `keystand get cloudflare --perm ...` (or no --perm: the wrangler preset)",
+    ];
   }
-  if (!["ok", "partial"].includes(stage.status) || !stage.key_id) {
-    return {
-      ...stage,
-      key_id: null,
-      hint: null,
-      creator: null,
-      notes: [
-        ...(stage.notes ?? []),
-        "the token you asked for was not made: run the same `keystand get cloudflare ...` again once the creator exists",
-      ],
-    };
-  }
-  say(`Cloudflare token creator ready (${stage.key_id}); now making the token you asked for through the API`);
-  const res = await runGet(fl, o);
-  res.creator = { key_id: stage.key_id, action: stage.action ?? "minted" };
-  res.notes = [
-    `first made Keystand's Cloudflare token creator (${stage.key_id}, ${CREATOR_ONLY_NOTE})`,
-    ...(res.notes ?? []),
-  ];
   return res;
 }
 

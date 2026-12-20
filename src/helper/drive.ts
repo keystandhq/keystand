@@ -26,7 +26,7 @@ import { InvalidIdent, Secret, StoreError, valid } from "./stores/base.ts";
 import { Project } from "./flow.ts";
 import { gatedApprove, noKeys, sessionProfile } from "./phase3.ts";
 import { closeFlow, flowFor } from "./phase4.ts";
-import { CREATOR_ONLY_NOTE, CREATOR_VAR, isCreatorRequest } from "./apimint/cloudflare.ts";
+import { CREATOR_NOTE, CREATOR_VAR, isCreatorRequest } from "./apimint/cloudflare.ts";
 import type { Helper, Session } from "./server.ts";
 import * as fs from "../core/fs.ts";
 import { isAbsolute, join } from "../core/path.ts";
@@ -278,11 +278,7 @@ export async function deliverReadKey(h: Helper, s: Session, b: Obj, r: Obj): Pro
   }
   try {
     const proj = await Project.at(fl.cfg, { envFile: env });
-    let to = typeof b.to === "string" && b.to ? b.to : null;
-    if (creator) { // the Cloudflare token creator: the recovery store only
-      to = fl.cfg.recovery();
-      if (!to) return [400, { error: "the Cloudflare token creator needs a recovery store (Keychain / secret-tool)" }];
-    }
+    const to = typeof b.to === "string" && b.to ? b.to : null;
     const pl = await fl.plan(site, to, proj);
     if (pl.targets.some(([n]) => n === "env") && !env) return [400, { error: "env store needs a .env path (--env)" }];
     const res = await fl.recordNew(site, new Secret(key), pl, proj, varName, {
@@ -292,7 +288,7 @@ export async function deliverReadKey(h: Helper, s: Session, b: Obj, r: Obj): Pro
       profile: typeof r.profile === "string" ? r.profile : null,
       source: "drive",
     });
-    if (creator) res.notes = [...(res.notes ?? []), CREATOR_ONLY_NOTE];
+    if (creator) res.notes = [...(res.notes ?? []), CREATOR_NOTE];
     if (s.mintApproval && res.key_id) { // docs/settings.md: the setting that approved the create click
       await fl.addEvent(res.key_id, "mint approved by setting", `(${s.mintApproval})`).catch(() => {});
       res.approval = `mint approved by setting (${s.mintApproval})`;

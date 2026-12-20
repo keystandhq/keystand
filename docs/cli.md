@@ -227,29 +227,35 @@ keystand recipe pull [--snapshot extension/]   # fetch + verify the feed now (= 
 keystand recipe bundle [--out dist/] [--include-drafts] [--version N] [--commit SHA]   # build recipes.json (CI;
                                      # version and commit from the flags; tools/feed_publish.ts also signs)
 keystand recipes                       # alias: site names only
+keystand get <site> --creator [--paste] [--account LOGIN]
+                                     # sites whose keys are minted through their own API from a master key (recipe
+                                     # apiMint) always take two explicit steps (decided 2026-12-20 by the maintainer:
+                                     # "Important to standardize"): step 1, `get <site> --creator`, makes or checks
+                                     # the master key (through the browser recipe; same consent, settings and
+                                     # approvals as any key; an agent may ask); step 2, `get <site> ...`, mints the
+                                     # key you want through the API with it and never opens a browser (no master key
+                                     # yet: needs_human, the exact step-1 command in human.then). The master key goes
+                                     # to the project's stores like any key, under its own variable, never printed,
+                                     # never handed out. --paste: a person gives it at a hidden prompt instead (stdin
+                                     # must be a terminal; otherwise needs_human, reason paste_needs_tty, nothing
+                                     # read). Today only cloudflare has one; any other site answers an error.
+keystand get cloudflare --creator [--account LOGIN|ACCOUNT] [--paste]
+                                     # step 1: Keystand's token creator (User > API Tokens > Edit), one per Cloudflare
+                                     # login, as CLOUDFLARE_TOKEN_CREATOR (never CLOUDFLARE_API_TOKEN, so an app never
+                                     # picks it up); records its account ids (a creator that can't list them: read
+                                     # from dash.cloudflare.com in its Chrome profile). `--label
+                                     # keystand-token-creator` is an alias of --creator
 keystand get cloudflare [--preset wrangler | --perm p,...] [--scope account=,zone=,ttl=,ip=] [--label L]
-                       [--account LOGIN|ACCOUNT] [--paste]
-                                     # the only way to a Cloudflare token. With Keystand's token creator for this
-                                     # Cloudflare login (one per login; --account / --scope account= choose among
-                                     # several), the token is made through the API: no browser. With none, the same
-                                     # command first makes the creator in the browser (the cloudflare recipe; same
-                                     # consent, settings and approvals as any key; an agent may ask), keeps it only in
-                                     # the recovery store (Keychain; never .env, never printed), reads its account ids
-                                     # (a creator that can't list them: from dash.cloudflare.com in its Chrome
-                                     # profile), then mints the token asked for. If the browser can't make it:
-                                     # needs_human, reason cloudflare_creator_needed, with the exact next command.
-                                     # --paste: a person gives the creator at a hidden prompt instead (stdin must be a
-                                     # terminal; otherwise needs_human, reason paste_needs_tty, nothing read).
-                                     # --label keystand-token-creator: make or check only the creator (never handed
-                                     # out; no --perm/--preset/--format with it).
+                       [--account LOGIN|ACCOUNT]
+                                     # step 2, through the API (no browser). No creator for that login: needs_human,
+                                     # reason cloudflare_creator_needed, human.then `keystand get cloudflare --creator
+                                     # [--account X]`. --account / --scope account= choose among several creators.
                                      # no --perm = the wrangler preset (a broad token wrangler can use:
                                      # Workers, routes, KV, R2, D1, Pages, Queues, tail, Zone/Zone Settings/DNS/SSL,
                                      # Email Routing, Account Settings/User Details/Memberships Read; groups the
                                      # account lacks are skipped and named in notes); 90 days; also writes
                                      # CLOUDFLARE_ACCOUNT_ID (public) next to CLOUDFLARE_API_TOKEN in the .env
 keystand cloudflare ids [--account LOGIN] [--json]   # the account ids Keystand can find; what the creator can read
-keystand cloudflare setup [--paste] [--account LOGIN|ACCOUNT]   # deprecated: says so, then runs
-                                     # `get cloudflare --label keystand-token-creator` (same code path)
 keystand reload                        # reload the extension after code changes (the helper asks it)
 keystand autostart on|off|status       # start Keystand at sign-in (LaunchAgent, systemd user unit, Windows Scheduled Task); setup asks once
 # drive mode (an agent learns a site; inside `session start <site>`, by snapshot refs):

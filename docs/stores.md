@@ -29,8 +29,9 @@ file wins.
   no chosen store that can read a key back, Keystand refuses to mint and says what to install, unlock or choose.
 - **`import`** (a key the user already has) goes to the Keychain + ledger, as before. With the Keychain off (global or
   the project's `.keystand.json`) it goes to the chosen stores that can read it back instead (`.env` only with `--env`),
-  with no safety net: an imported value isn't shown once. None of those: exit 2, nothing stored. The Cloudflare token
-  creator always lives in the recovery store.
+  with no safety net: an imported value isn't shown once. None of those: exit 2, nothing stored. A Cloudflare token
+  creator given with `get cloudflare --creator --paste` is imported by these same rules (changed by the maintainer
+  2026-12-20; it used to be the recovery store only).
 - `get`: ledger pointers (value re-hashed against the ledger, recipe `check`) → `find` in read-capable stores
   (Keystand-tagged items for the site; id must equal sha256(value)[:12]; adopted into the ledger) → mint. Before
   minting, every target store must be `ready` (and, when none of them can read a key back, the Keychain as the safety
@@ -225,29 +226,33 @@ to its id). A failed facts write -> `pending` `{"op": "facts", "store", "loc"}`;
 
 ## Cloudflare API tokens (src/helper/apimint/cloudflare.ts)
 
-- `get cloudflare` is the only entry (decided 2026-12-20 by the maintainer: "Should be `get` with parameters of config.
-  First token maybe by browser. Then, when token of tokens exists, use the CLI/API to get other tokens.").
-  `getWithCreator` in `src/helper/apimint/cloudflare.ts`: with a token creator for this Cloudflare login it goes
-  straight to `runGet` (no browser). With none, the creator stage runs first (`cliSetup`: the browser recipe with the
-  usual consent, settings and approvals, delivered only to the recovery store; or `--paste`, a hidden prompt that needs
-  a terminal on stdin), then `runGet` in the same command; the result names the creator's id in `creator`, never its
-  value. If the browser leg makes nothing: `needs_human`, `reason: "cloudflare_creator_needed"`, `human.then` the exact
-  command; nothing minted. `--paste` without a terminal: `reason: "paste_needs_tty"`, nothing read. `runGet`:
-  perms/scope → permission groups (live list via the creator, cached in `~/.keystand/cloudflare.json`) → policies →
-  `POST /user/tokens` as the `mint` callable of `Flow.get` → read back `GET /user/tokens/{id}` → ledger `perms`
-  (canonical aliases or `cf:<slug>`), `scope` (`account=<id[:8]>`, `zone`, `bucket`), `permsSource: "cloudflare-api"`,
-  `apiMinted: "cloudflare"`, `cloudflare: {tokenId, accountId, zoneId, policies, ip, expiresOn}`, `validUntil`. Recipe
-  field `apiMint: "cloudflare"` (lint: only that value) routes another site here.
+- **Keys minted through a site's API from a master key** (recipe `apiMint`): always two explicit steps (decided
+  2026-12-20 by the maintainer: "for a normal key, you first get the token of tokens via get command then run a second
+  get command. Important to standardize."). Step 1, `get <site> --creator`, makes or checks the master key (the browser
+  recipe, or `--paste` by a person at a terminal); step 2, `get <site> ...`, mints through the API and never opens a
+  browser: with no master key it answers `needs_human`, `reason: "<site>_creator_needed"`, `human.then` the exact step-1
+  command, nothing minted. The CLI dispatches `--creator` through `API_MINT_GETS` (`src/cli/phase4.ts`); a site without
+  an entry answers an error. Only `cloudflare` has one today.
+- **The master key's store** (changed by the maintainer 2026-12-20: "Keep in project vault right now"; it used to be the
+  recovery store only): the project's stores like any key (the chosen stores, the default delivery order and the
+  Keychain safety net), under its own variable. It is never handed out (no request returns it; no value in the ledger or
+  output); step 2 reads it back from its stores by ledger pointer, in memory only. Mint once, no automatic retry.
+- Cloudflare (`cliGet` in `src/helper/apimint/cloudflare.ts`). Step 1: `get cloudflare --creator` (alias
+  `--label keystand-token-creator`; `creatorStep`): a working creator for this login is kept; else the browser recipe,
+  as `CLOUDFLARE_TOKEN_CREATOR` (never `CLOUDFLARE_API_TOKEN`, so an app never picks it up); its account ids are
+  recorded. `--paste` without a terminal on stdin: `reason: "paste_needs_tty"`, nothing read.
+  `keystand cloudflare
+  setup` was removed (2026-12-20). Step 2 (`runGet`): perms/scope → permission groups (live list
+  via the creator, cached in `~/.keystand/cloudflare.json`) → policies → `POST /user/tokens` as the `mint` callable of
+  `Flow.get` → read back `GET /user/tokens/{id}` → ledger `perms` (canonical aliases or `cf:<slug>`), `scope`
+  (`account=<id[:8]>`, `zone`, `bucket`), `permsSource: "cloudflare-api"`, `apiMinted: "cloudflare"`,
+  `cloudflare: {tokenId, accountId, zoneId, policies, ip, expiresOn}`, `validUntil`. Recipe field
+  `apiMint: "cloudflare"` (lint: only that value) routes another site here.
 - The token creator: ledger label `keystand-token-creator` (creators set up before the renames keep
-  `keyrack-token-creator` / `keygal-token-creator`, still recognised), perms `api_tokens:edit`, value in the recovery
-  store; made by the creator stage of `get cloudflare` (above).
-  `get cloudflare --label keystand-token-creator [--paste]
-  [--account]` runs that stage alone (make or check; the
-  deprecated `keystand cloudflare setup` prints one line and runs the same). Never handed out by any request: it is
-  written only to the recovery store, and a request with that label never mints an API token or writes `.env`. Any
-  permission can be asked for, including user-level groups (API Tokens, memberships) and `--preset master` (every
-  permission group on the account and the creator's user): how powerful the user's own token is, is the user's call
-  (decided 2026-12-09).
+  `keyrack-token-creator` / `keygal-token-creator`, still recognised), perms `api_tokens:edit`. A request with that
+  label (or `--creator`) never mints an API token. Any permission can be asked for in step 2, including user-level
+  groups (API Tokens, memberships) and `--preset master` (every permission group on the account and the creator's user):
+  how powerful the user's own token is, is the user's call (decided 2026-12-09).
 - `check` uses `/user/tokens/verify`; `perms <id> --verify` re-reads; `revoke` uses `DELETE /user/tokens/{id}` then
   `Flow.cleanup` (also the `derivedFrom` S3 entries). `--format s3`: token to the recovery store only,
   `R2_ACCESS_KEY_ID` (token id) + `R2_SECRET_ACCESS_KEY` (sha256 hex) as two linked entries without perms.
