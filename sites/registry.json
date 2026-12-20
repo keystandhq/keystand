@@ -2471,6 +2471,16 @@
         "https://docs.llmgateway.io",
         "recipes/llmgateway.json (key made and revoked in a 1.0.60 rehearsal)"
       ]
+    },
+    "shadeform": {
+      "domains": [
+        "shadeform.ai"
+      ],
+      "reviewed": "2026-12-20",
+      "evidence": [
+        "https://docs.shadeform.ai/api-reference/authentication",
+        "recipes/shadeform.json (key made and revoked in a 1.0.60 rehearsal)"
+      ]
     }
   }
 }

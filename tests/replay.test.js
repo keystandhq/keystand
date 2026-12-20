@@ -117,6 +117,8 @@ const MOCK_GAPS = {
     "the create form (#name) opens beside the key list after Create; the mock draws no such form (the real run on 1.0.57 covers it)",
   singlestore:
     "an optional last-name step on a fresh account's onboarding; the mock draws no such screen (the real run on 1.0.56 covers it)",
+  shadeform:
+    "a new account's two-step welcome wizard (names, organization, drawn-menu answers, Finish) as optional onboarding steps; the mock draws no such screens (the real run on 1.0.60 covers it)",
   jupiter:
     "an optional create-team dialog on a new account's keys page (the dialog's own submit button); the mock builds no such dialog (the real run on 1.0.52 covers it)",
   plane:
