@@ -957,7 +957,9 @@ export class Helper {
           version: typeof b.version === "string" ? b.version.slice(0, 32) : "?",
         });
         this.log(
-          `pairing requested by the extension in ${profile}: run \`keystand pair <the 6-digit code in the Keystand extension's popup>\``,
+          `pairing requested by the extension in ${
+            profile === "unknown" ? "this Chrome (no Google account signed in)" : profile
+          }: run \`keystand pair <the 6-digit code in the Keystand extension's popup>\``,
         );
       }
       return json(200, { paired: false });

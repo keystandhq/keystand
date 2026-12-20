@@ -1159,13 +1159,45 @@ type Step = { h: string; p: string; cmd?: string; href?: [string, string] };
 type StepGroup = { title: string; note: string; steps: Step[] };
 const PLAYWRIGHT_STORE =
   "https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm";
-/** The two ways into Chrome. The first is usable today; the second waits for the Chrome Web Store. */
+/** The Keystand extension in the Chrome Web Store (src/cli/chromes.ts KEYSTAND_STORE_URL, the same address). */
+const KEYSTAND_STORE = "https://chromewebstore.google.com/detail/keystand/kjnfpkchlpgdimenlbmpjmocgojcmlid";
+/** The two ways into Chrome, the recommended one first (the CLI's `keystand setup` asks the same question). */
 export const SETUP_WAYS: { id: string; name: string; tag: string; note: string; steps: Step[] }[] = [
+  {
+    id: "keystand",
+    name: "Keystand extension",
+    tag: "Recommended",
+    note:
+      "Our own extension, in the Chrome Web Store, with approvals in a popup. It can only act on the sites in recipes. macOS, Windows and Linux.",
+    steps: [
+      {
+        h: "Add Keystand to Chrome",
+        p: "Click Add to Chrome in the Chrome profile where you're signed in to the sites you want keys from.",
+        href: ["Chrome Web Store", KEYSTAND_STORE],
+      },
+      {
+        h: "Choose your settings",
+        p: "Allow Keystand to work in Chrome, and choose what agents may do without asking you:",
+        cmd: `${CLI} setup`,
+      },
+      {
+        h: "Allow automation and pair",
+        p: "On the setup page the extension opens, click Allow automation. Then run this with the 6-digit code in the Keystand extension's popup:",
+        cmd: `${CLI} pair <code>`,
+      },
+      {
+        h: "Get a first key",
+        p: "Run this in a project. The key goes into your project; you never copy it.",
+        cmd: `${CLI} get groq`,
+      },
+    ],
+  },
   {
     id: "playwright",
     name: "Playwright Extension",
-    tag: "Available now",
-    note: "Microsoft's extension, already in the Chrome Web Store. On a Mac.",
+    tag: "Or",
+    note:
+      "Microsoft's extension, also in the Chrome Web Store. Its token can control your whole Chrome profile. macOS and Windows.",
     steps: [
       {
         h: "Add the Playwright Extension",
@@ -1174,7 +1206,7 @@ export const SETUP_WAYS: { id: string; name: string; tag: string; note: string; 
       },
       {
         h: "Choose your settings",
-        p: "Allow Keystand to work in Chrome, and choose what agents may do without asking you:",
+        p: "Allow Keystand to work in Chrome, and choose what agents may do without asking you (answer 2 at the Chrome question):",
         cmd: `${CLI} setup`,
       },
       {
@@ -1189,18 +1221,11 @@ export const SETUP_WAYS: { id: string; name: string; tag: string; note: string; 
       },
     ],
   },
-  {
-    id: "keystand",
-    name: "Keystand extension",
-    tag: "Coming soon",
-    note:
-      "Our own extension, with approvals in a popup. It isn't in the Chrome Web Store yet, so there's nothing to do here for now.",
-    steps: [], // no steps until it can be installed
-  },
 ];
 const SETUP_FIRST: StepGroup = {
   title: "1. Install Keystand",
-  note: "macOS or Linux. It installs the latest release. Homebrew (`brew install keystandhq/tap/keystand`) and npm (`npm install -g keystand`) work too.",
+  note:
+    "macOS or Linux. It installs the latest release. Homebrew (`brew install keystandhq/tap/keystand`) and npm (`npm install -g keystand`) work too.",
   steps: [
     {
       h: "Run the installer",
@@ -1220,13 +1245,15 @@ const ANYTIME = "To let agents fetch at any time, keep Chrome open on the paired
   "Keystand starts by itself when you log in. If you ever stopped it:";
 const ANYTIME_CMD = `${CLI} start`;
 /** What works today, said once and plainly, above the steps. */
-const TODAY = "Today it's for a Mac, Chrome, and sites you sign in to with Google.";
+const TODAY = "Today it's for Chrome (macOS, Windows or Linux) and sites you sign in to with Google.";
 const COMING_SOON: [string, string][] = [
   ["GitHub and Microsoft sign-in", "For now Keystand signs in with your Google account."],
   ["Outlook and other email", "For now, emailed sign-in codes are read from Gmail."],
   ["Keys with two parts", "A key plus a secret, like AWS, Twilio or Algolia."],
-  ["Windows and Linux", "For now the Playwright way is Mac only."],
-  ["The Keystand extension", "Our own extension, in the Chrome Web Store, with approvals in a popup."],
+  [
+    "The Playwright way on Linux",
+    "For now the Playwright way is macOS and Windows; on Linux, use the Keystand extension.",
+  ],
   ["Teams", "Shared keys and settings for a team."],
 ];
 const NOT_SUPPORTED: [string, string][] = [
@@ -1326,7 +1353,9 @@ function renderFaq(): string {
     body: `<div class="wrap faq"><h1>Questions</h1><p class="faq-sub">The things people ask first, word for word.</p>
 <section class="faq-hero" aria-labelledby="faq-q0">
 <div class="msg me"><span class="who">skeptical dev</span><h2 id="faq-q0">${esc(SITE_FAQ[0][0])}</h2></div>
-<div class="msg ks"><span class="who">${BRAND}</span><div>${SITE_FAQ[0][1].map((t) => `<p>${html(t)}</p>`).join("")}</div></div>
+<div class="msg ks"><span class="who">${BRAND}</span><div>${
+      SITE_FAQ[0][1].map((t) => `<p>${html(t)}</p>`).join("")
+    }</div></div>
 <figure class="flow" aria-label="Your agent asks Keystand. Keystand works your browser and saves the key on your computer. The agent only hears done.">
 <div class="node"><b>Your agent</b><span>asks for a key</span></div>
 <div class="arrow" aria-hidden="true"><i></i><em>keystand get</em></div>
@@ -1337,7 +1366,9 @@ function renderFaq(): string {
 </figure></section>
 <div class="faq-list">${
       SITE_FAQ.slice(1).map(([q, a]) =>
-        `<details class="qa2"><summary><span class="who">you</span><span class="q">${esc(q)}</span></summary><div class="msg ks"><span class="who">${BRAND}</span><div>${
+        `<details class="qa2"><summary><span class="who">you</span><span class="q">${
+          esc(q)
+        }</span></summary><div class="msg ks"><span class="who">${BRAND}</span><div>${
           a.map((t) => `<p>${html(t)}</p>`).join("")
         }</div></div></details>`
       ).join("")
@@ -1420,7 +1451,7 @@ function renderSetupMd(): string {
   ).join("\n");
   const not = NOT_SUPPORTED.map(([h, p]) => `- **${h}.** ${p}`).join("\n");
   const soon = COMING_SOON.map(([h, p]) => `- **${h}.** ${p}`).join("\n");
-  return `# Set up ${BRAND}\n\n${TODAY}\n\n${steps}\n\n## What it works with\n\n- Browser: Google Chrome, on macOS and Linux\n${works}\n\n## Coming soon\n\n${soon}\n\n## Not supported, or left to you\n\n${not}\n`;
+  return `# Set up ${BRAND}\n\n${TODAY}\n\n${steps}\n\n## What it works with\n\n- Browser: Google Chrome, on macOS, Windows and Linux\n${works}\n\n## Coming soon\n\n${soon}\n\n## Not supported, or left to you\n\n${not}\n`;
 }
 
 function worksWith(): string {
@@ -2082,7 +2113,7 @@ export async function build(out = OUT): Promise<string[]> {
       "",
       "## Install",
       "",
-      `- [Set up, step by step](${SITE_URL}/setup.md): install (\`curl -fsSL ${SITE_URL}/install.sh | sh\`, macOS and Linux), connect Chrome through the Playwright Extension or the Keystand extension (coming soon), and what is and isn't supported. Installing, pairing and \`${CLI} setup\` are for the human.`,
+      `- [Set up, step by step](${SITE_URL}/setup.md): install (\`curl -fsSL ${SITE_URL}/install.sh | sh\`, macOS and Linux), connect Chrome through the Keystand extension (recommended, in the Chrome Web Store) or the Playwright Extension, and what is and isn't supported. Installing, pairing and \`${CLI} setup\` are for the human.`,
       `- [Everything in one file](${SITE_URL}/llms-full.txt): setup, the agent guide, commands, stores, settings, and every site's how-to-get-a-key page.`,
       `- [Agent skill](${SITE_URL}/skill.md): the rules for an agent, ready to install.`,
       "",

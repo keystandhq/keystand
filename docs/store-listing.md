@@ -1,5 +1,9 @@
 # Chrome Web Store listing
 
+Published: https://chromewebstore.google.com/detail/keystand/kjnfpkchlpgdimenlbmpjmocgojcmlid (extension id
+`kjnfpkchlpgdimenlbmpjmocgojcmlid`, public; `KEYSTAND_STORE_URL` in `src/cli/chromes.ts`; a paired extension with
+another id is a developer copy, loaded unpacked).
+
 What we submit for the Keystand extension (`extension/`, version 1.1.0): the single purpose, every permission with the
 code that uses it, the data-use answers, the reviewer test instructions and the listing text. Keep this file in step
 with `extension/manifest.json`: `tests/consent.test.js` fails if a manifest permission has no entry here.

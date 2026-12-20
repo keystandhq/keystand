@@ -13,7 +13,7 @@ import {
   usesBrowser,
 } from "./browser.ts";
 import { done, failed } from "./outcome.ts";
-import { chromeWayLines, EXT_CODE, PAIR_EXT_CMD, PAIR_PW_CMD, pairNext } from "./chromes.ts";
+import { chromeWayLines, PAIR_EXT_CMD, PAIR_PW_CMD, pairNext } from "./chromes.ts";
 import { join, resolve, stem, withinFor } from "../core/path.ts";
 import { homeDir, isWindows } from "../core/platform.ts";
 import { env, schemaIs } from "../core/compat.ts";

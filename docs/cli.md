@@ -98,14 +98,17 @@ keystand pair playwright   # finds the Chromes that have the Playwright Extensio
 keystand pair playwright --profile Default --chrome-dir "C:\chromes\work"   # or name the Chrome: its profile folder and its user-data folder
 keystand pair playwright --profile "Profile 1"   # the token goes to the Keychain / Credential Manager / secret-tool
 keystand pair playwright --to file:PATH|doppler:project=P,config=C|keychain   # or choose where
-keystand setup [--json] [--yes [--autonomy 1|2|3]]   # once per machine: consent, which way drives Chrome (the Keystand
+keystand setup [--json] [--yes [--autonomy 1|2|3] [--browser extension|playwright]]   # once per machine: consent, which way drives Chrome (the Keystand
                                      # extension, Enter, or the Playwright Extension; macOS/Windows; asked once while
                                      # nothing is paired), what agents may do without asking, and
                                      # Bash(keystand:*) in Claude Code's permissions.allow after a TTY yes
                                      # (--json / no terminal: report + snippet + checklist, writes nothing; docs/setup.md)
                                      # --yes with no terminal: your agent answers consent and the 1/2/3 choice (default 1)
                                      # after explaining the steps, recorded answered_by "agent"; never the Claude Code rule;
-                                     # Chrome: the Keystand extension (both ways and their pair commands are printed)
+                                     # Chrome: --browser extension|playwright is the user's answer (default
+                                     # extension, the Keystand extension; playwright on macOS/Windows only); the
+                                     # checklist prints first, before anything is recorded. Exit 2 at a terminal
+                                     # while Keystand isn't running or there is no consent (every step left is listed)
 keystand tour [deepgram|weather] [--city NAME] [--profile EMAIL] [--json] [--reset]
                                      # first run: get a first key, then use it once (docs below). Deepgram says one
                                      # line (audio saved under ~/.keystand/tour, Play button on the setup page);
