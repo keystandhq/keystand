@@ -48,6 +48,24 @@ const onNpm = async (name: string, version: string): Promise<boolean> => {
   return r.success && new TextDecoder().decode(r.stdout).trim() === version;
 };
 
+/** With NODE_AUTH_TOKEN in the environment (an npm automation token, e.g. from Doppler), publish with it: no passkey, no
+ * pseudo-terminal. The token goes in through an .npmrc that only names the variable; it is never printed or written. */
+async function publishWithToken(dir: string): Promise<boolean> {
+  const rc = `${dir}/../.npmrc-token`;
+  await Deno.writeTextFile(rc, "//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}\n", { mode: 0o600 });
+  try {
+    const r = await new Deno.Command("npm", {
+      args: ["publish", "--access", "public", "--userconfig", rc],
+      cwd: dir,
+      stdout: "inherit",
+      stderr: "inherit",
+    }).output();
+    return r.success;
+  } finally {
+    await Deno.remove(rc).catch(() => {});
+  }
+}
+
 /** `npm publish` in a pseudo-terminal, with ENTER pressed once for its "open in the browser" prompt. */
 async function publishInPty(dir: string): Promise<boolean> {
   const linux = Deno.build.os === "linux";
@@ -104,8 +122,14 @@ try {
       await stream("npm", ["publish", "--access", "public", "--dry-run"], t.dir);
       continue;
     }
-    say(`publishing ${t.name}@${version}: approve with your passkey when npm's page opens`);
-    if (!await publishInPty(t.dir)) throw new Error(`npm publish failed for ${t.name}; nothing after it was published`);
+    say(
+      Deno.env.get("NODE_AUTH_TOKEN")
+        ? `publishing ${t.name}@${version} with the npm token`
+        : `publishing ${t.name}@${version}: approve with your passkey when npm's page opens`,
+    );
+    if (!await (Deno.env.get("NODE_AUTH_TOKEN") ? publishWithToken(t.dir) : publishInPty(t.dir))) {
+      throw new Error(`npm publish failed for ${t.name}; nothing after it was published`);
+    }
   }
   if (dryRun) say("dry run: nothing published");
   else if (!noWait) {
