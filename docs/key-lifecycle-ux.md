@@ -710,11 +710,11 @@ need you").
 
 When a command needs a human yes and has no TTY, Keyrack posts an approval request to the extension popup (badge "1"):
 the exact action ("Revoke 'staging' on OpenAI (acme). Last used today. Will break: Vercel myapp-staging."), Approve /
-Decline. Approve creates `approval: {id, action, keyId, scope, expiresAt (15 min),
-by: "popup"}` in helper memory. The
+Decline. Approve creates `approval: {id, action, keyId, scope, expiresAt (15 min), by: "popup"}` in helper memory. The
 agent's re-run passes `--approval <id>`; the helper checks the action and key match exactly and the approval is unused.
-The agent can't approve itself: approving needs a click in the user's Chrome. Same mechanism for MCP (`keyrack_revoke`
-keeps its `confirm` const, plus `approval`).
+Approving needs a click in the user's Chrome (since 2026-12-20 the user's own agent may answer for the user:
+[invariants.md](invariants.md#what-the-approvals-are-for)). Same mechanism for MCP (`keyrack_revoke` keeps its `confirm`
+const, plus `approval`).
 
 ### 4.4 Idempotency
 

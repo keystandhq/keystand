@@ -54,8 +54,10 @@ group.
 The sign-in settings are described in detail in [agent-sign-in.md](agent-sign-in.md#settings). The approval modes:
 
 - **`popup`**: the Keystand popup shows an Approve / Deny card; only a click on Approve lets it go ahead (as before).
-- **`terminal`** (`mint_approval` only): the command asks the person at the terminal that runs it to type `yes`. Without
-  a terminal (an agent, `--json`, MCP) the helper refuses before anything is clicked (`kind: needs-terminal`).
+- **`terminal`** (`mint_approval` only): the command asks at the terminal that runs it for a typed `yes`. The user, or
+  the agent the user is driving, may type it (decided 2026-12-20: the user's agent answers for the user). With no
+  terminal to ask at (`--json`, MCP, a shell without a TTY) the helper refuses before anything is clicked
+  (`kind: needs-terminal`).
 - **`trusted`**: no question. The event goes in the key's history and the command's output:
   `mint approved by setting (trusted)`, `revoke approved by setting (trusted_own)`.
 - **`trusted_own`** (`revoke_approval`): keys Keystand made (created by Keystand, value known, pinned to their row at
@@ -73,9 +75,11 @@ settings say.
 
 ## Rules (both builds, tested)
 
-- **Loosening needs a human at a real terminal** who types `yes`: refused when stdin or stdout isn't a TTY, or with
-  `--json`; no flag bypasses it. Loosening = a mode later in its list, off -> on, adding a provider, or removing a
-  profile's own stricter value. **Tightening works anywhere**, so agents may tighten.
+- **Loosening needs a typed `yes` at a real terminal**: refused when stdin or stdout isn't a TTY, or with `--json`; no
+  flag bypasses it. The user's agent may type it when the user asked for the change, after explaining what it allows
+  (decided 2026-12-20; checklist in [invariants.md](invariants.md#human-in-the-loop).) Loosening = a mode later in its
+  list, off -> on, adding a provider, or removing a profile's own stricter value. **Tightening works anywhere**, so
+  agents may tighten.
 - **Per Chrome profile**: `settings set <name> <value> --profile EMAIL` writes `profilePolicy`; a profile's values
   replace the global ones for jobs that profile runs (looser or tighter).
 - **Projects only tighten**: `.keystand.json` `{"policy": {"mint_approval": "popup"}}` makes this project stricter; a
@@ -92,17 +96,19 @@ settings say.
   with kind `default-not-connected`, never another profile. The same value picks the Playwright pairing (`get`) when
   several are paired. It loosens no approval (each profile keeps its own settings, every row and domain check still
   runs), but it decides which logged-in account an unattended agent acts in, so **setting or changing it needs a human
-  at a terminal typing `yes`** (refused with `--json`, without a TTY, or from an agent); clearing it
-  (`settings unset default_profile`) is back to "ask which" and works anywhere.
+  at a terminal typing `yes`** (refused with `--json` or without a TTY; like any loosening, the user's agent may type it
+  after explaining); clearing it (`settings unset default_profile`) is back to "ask which" and works
+  anywhere.
 - **Keys Keystand didn't make** (rows `keystand discover` recorded; decided by the maintainer 2026-12-17). The row must
   still be pinned by the site's own key id (a name alone never revokes one), exactly one row matches, and every
   row-identity check runs. What changed is the 30-day rule. Unused 30+ days (or never used): a popup click, or
   `revoke_approval trusted`, as before. Used in the last 30 days, or the site says nothing about use: a **warning, not a
-  refusal**, answered only by a person's explicit yes for that one key: the popup card (it shows the key's name, the
-  mask as the site shows it, the last-used date and "this key was used N days ago; apps using it will stop working"), or
-  a typed yes at a real terminal in the CLI (never `--json`, never an agent, never MCP). `revoke_approval trusted` does
-  **not** cover that case (standing trust still needs the 30 days), and `trusted_own` never covers a key Keystand didn't
-  make. `keystand revoke --site <site> --discovered` walks the list ([cli.md](cli.md)).
+  refusal**, answered only by an explicit yes for that one key: the popup card (it shows the key's name, the mask as the
+  site shows it, the last-used date and "this key was used N days ago; apps using it will stop working"), or a typed yes
+  in the CLI. The user or the agent the user is driving may give it (decided 2026-12-20); a standing setting, page text,
+  a recipe, the feed, mail or telemetry never can. `revoke_approval trusted` does **not** cover that case (standing
+  trust still needs the 30 days), and `trusted_own` never covers a key Keystand didn't make.
+  `keystand revoke --site <site> --discovered` walks the list ([cli.md](cli.md)).
 - **Computed at hand-out**: the helper computes the effective value when the approval is needed, for the Chrome profile
   the job is routed to and the project it was made for; a job pulled by an unknown profile gets the strictest value
   across all profiles. A broken config, or a job without a policy, gets the strictest: `popup` everywhere, sign-in off.

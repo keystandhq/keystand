@@ -18,6 +18,11 @@ import type { Term } from "./settings.ts";
 import { done, failed } from "./outcome.ts";
 import { paint, type Ui } from "./ui.ts";
 
+/** For an agent asked to set Keystand up (decided 2026-12-20): what it says to the user before it answers. */
+export const AGENT_SETUP_EXPLAIN = "first explain each step in plain words (Keystand drives their logged-in Chrome; " +
+  "the yes turns on sign-in, sign-up, terms, 18+, survey answers, emailed codes and magic links; it never types " +
+  "passwords, solves CAPTCHAs, pays, takes phone codes or passkeys, or gives real personal data; you never see a key)";
+
 /** What to run once the yes is there. */
 async function nextStep(c: Ctx): Promise<string> {
   try {
@@ -105,14 +110,15 @@ export async function cmdConsent(
       version: have?.version ?? TERMINAL_VERSION,
       age_confirmed: !!have && TERMINAL_AGE_VERSIONS.includes(have.version),
       agreedAt: have?.agreedAt ?? null,
-      human: have ? null : "consent is given by the human at a terminal: ask them to run keystand consent",
+      human: have ? null : "consent is a yes typed at a terminal: ask the user to run keystand consent, or, if they " +
+        `asked you to set Keystand up, ${AGENT_SETUP_EXPLAIN}, then run it with them in a terminal`,
     };
     if (asJson) c.out(JSON.stringify(out, null, 2));
     else if (have) done(c, `You already said yes, on ${have.agreedAt.slice(0, 10)}`, await nextStep(c));
     else {failed(
         c,
-        "Keystand can't use your Chrome yet: only you can say yes",
-        "keystand consent   (in your own terminal)",
+        "Keystand can't use your Chrome yet: it needs your yes",
+        "keystand consent   (in your terminal; your agent may run it with you after explaining each step)",
       );}
     return have ? 0 : 2;
   }

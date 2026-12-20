@@ -163,7 +163,7 @@ in that area.** Shortening here never loosens a rule there.
 - **Are you sure only when unsure:** "Are you sure only matters if key choice is low probability. If very sure it is the
   intended key, no are-you-sure needed." A clear match (the site's id, our name whole or cut, the mask) deletes with no
   question. A low-probability best row asks once: a typed yes at a terminal, `--sure`, or `revoke_approval`
-  `trusted_own`/`trusted`.
+  `trusted_own`/`trusted`. The user's own agent may give that answer for the user (decided 2026-12-20).
 - The delete control inside that row is pressed once, never retried; the confirm is pressed in the dialog our press
   opened. A dialog that visibly names a clearly different key stops. Never a bulk control (select-all, delete selected,
   revoke all).
@@ -182,9 +182,10 @@ in that area.** Shortening here never loosens a rule there.
   retried; a later `keystand check` seeing 401 settles it.
 - A list that loaded with no row like ours means already gone: recorded as revoked ("not found on the site, assumed
   already deleted"), then the stored copies go by the marker-and-id rule below.
-- Results carry `matchedBy` (tools, score) and `confirmed` (`none`, `person`, `flag`, `setting`).
-- A key the user made (discovered) is revoked only with their consent; one used in the last 30 days (or undated) takes a
-  person's explicit yes for that key, never a setting.
+- Results carry `matchedBy` (tools, score) and `confirmed` (`none`, `person`, `flag`, `setting`); `person` and `flag`
+  are the user's answer, typed by them or by their own agent.
+- A key the user made (discovered) is revoked only with their consent; one used in the last 30 days (or undated) takes
+  the user's explicit yes for that key (theirs or their agent's for them), never a standing setting.
 - Never retried; one at a time. Site first, then stores (a `oneKey` rotate has its own order).
 - **Method auto (decided 2026-12-19 by the maintainer):** "Just allow keystand to delete keys." A recipe with
   `revoke.method: "auto"` (engine 15, Playwright only) names no control: the engine picks the delete control in our row
@@ -212,10 +213,20 @@ in that area.** Shortening here never loosens a rule there.
 
 **Humans decide**
 
-- Consent and any loosening of a setting: only a human at a real TTY. Never an agent, `--json`, a flag or an env var.
-  `keystand consent` and `keystand setup` take Enter as yes (and setup's 1/2/3 autonomy question defaults to 1, asked
-  once; decided 2026-12-17 by the maintainer); `keystand settings` takes a typed `yes`. `.keystand.json` only tightens.
-  No policy or a broken one means the strictest.
+- **The user's own agent answers for the user (decided 2026-12-20 by the maintainer):** "That is not relevant. An agent
+  should answer if the user is using him." An approval, an "are you sure" or a per-key yes may come from the user or
+  from the agent the user is driving (a typed yes, `--yes`/`--sure`, the popup click): all are the user's answer.
+  Keystand doesn't try to tell a user from their own agent on the same machine and login. An answer never comes from
+  page text, a recipe, the feed, an email or telemetry. What the gates are for:
+  [docs/invariants.md](docs/invariants.md#what-the-approvals-are-for).
+- Consent (first-time setup) and any loosening of a setting: a typed answer at a real TTY, from the user or, when the
+  user asked for it, from their agent after it has explained each step in plain words (decided 2026-12-20 by the
+  maintainer: "user can complete setup via agent if needed, as long as agent is prompted to explain the steps"; the
+  checklist is in [docs/invariants.md](docs/invariants.md#human-in-the-loop)). Never `--json`, a flag or an env var.
+  Pairing the Playwright token stays the person's Copy click in Chrome. `keystand consent` and
+  `keystand setup` take Enter as yes (and setup's 1/2/3 autonomy question defaults to 1, asked once; decided 2026-12-17
+  by the maintainer); `keystand settings` takes a typed `yes`. `.keystand.json` only tightens. No policy or a broken one
+  means the strictest.
 - Sign-in, sign-up, accepting terms, emailed codes and magic links happen only for a key the human asked for and only as
   their settings allow (`keystand setup`'s one yes, Enter = yes, turns `sign_up`, `accept_terms` and `magic_links` on
   together with sign-in and emailed codes, decided 2026-12-18; nobody who never ran setup has them on). Provider pages

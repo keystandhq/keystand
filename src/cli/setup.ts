@@ -20,7 +20,7 @@ import { VERSION } from "../generated/build_info.ts";
 import { call as helperCall, type Ctx, HelperDown } from "./next.ts";
 import { setAutonomy, type Term } from "./settings.ts";
 import { TERMINAL_CONSENT_REQUIRED, terminalConsent } from "../helper/consent.ts";
-import { askConsent, enterForYes } from "./consent.ts";
+import { AGENT_SETUP_EXPLAIN, askConsent, enterForYes } from "./consent.ts";
 import { projectPolicy } from "./telemetry.ts";
 import { done, failed } from "./outcome.ts";
 import { paint, type Style } from "./ui.ts";
@@ -322,7 +322,10 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
           files: st.claude.files.map((f) => ({ ...f, path: tilde(f.path, io.home) })),
           snippet: JSON.parse(snippet(st.claude.rules)),
         },
-        human: left ? "keystand setup is for the human at a terminal: ask them to run it" : null,
+        human: left
+          ? "keystand setup takes answers typed at a terminal: ask the user to run it, or, if they asked you to set " +
+            `Keystand up, ${AGENT_SETUP_EXPLAIN}, then run it with them in a terminal`
+          : null,
       },
       null,
       2,
@@ -353,8 +356,8 @@ export async function cmdSetup(c: Ctx, rest: string[], flags: Flags, io: SetupIO
     if (left) {
       failed(
         c,
-        "Not set up yet, and nothing was changed: only you can do this",
-        "keystand setup   (in your own terminal)",
+        "Not set up yet, and nothing was changed: it needs your answers at a terminal",
+        "keystand setup   (in your terminal; your agent may run it with you after explaining each step)",
       );
     } else {
       c.out("Need an API?  keystand search text to speech");
