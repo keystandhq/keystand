@@ -3280,13 +3280,18 @@
       ],
       "blockers": [],
       "humanSteps": [
-        "Stay signed in to Google (or the sign-in route you used for Prefect Cloud) in the paired Chrome; Keystand creates the API key. Learned with Muse, not yet proven start to revoke."
+        "Stay signed in to Google in the paired Chrome."
       ],
       "checked": [
         {
           "by": "live-run",
           "date": "2026-12-19",
           "result": "Muse made an API key and deleted it; the sign-in route used was not recorded; Keystand has not run it"
+        },
+        {
+          "by": "live-run",
+          "date": "2026-12-20",
+          "result": "Keystand (1.0.51 rehearsal, local recipe, existing test account) signed in with Google from /auth/sign-in, made an API key in the user settings dialog and deleted it; the /welcome name and handle were entered by hand before that run"
         }
       ]
     },
@@ -5558,13 +5563,18 @@
       ],
       "blockers": [],
       "humanSteps": [
-        "Stay signed in to Google in the paired Chrome. Not yet proven by a Keystand run."
+        "Stay signed in to Google in the paired Chrome."
       ],
       "checked": [
         {
           "by": "live-run",
           "date": "2026-12-19",
           "result": "Muse signed up or signed in with Google, made a key and deleted it; Keystand has not run it end to end"
+        },
+        {
+          "by": "live-run",
+          "date": "2026-12-20",
+          "result": "Keystand (1.0.51 rehearsal, local recipe, existing test account with its organization and team) made a Server key and deleted it"
         }
       ]
     },
@@ -5665,6 +5675,26 @@
           "by": "live-run",
           "date": "2026-12-20",
           "result": "Keystand (1.0.50 rehearsal, local recipe) signed in through the logo-only Google link, made an API key and deleted it (native confirm answered OK)"
+        }
+      ]
+    },
+    "flagsmith": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome."
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-20",
+          "result": "Keystand (1.0.51 rehearsal, local recipe, test account signed up by an earlier rehearsal) made an organisation API key and deleted it"
         }
       ]
     }

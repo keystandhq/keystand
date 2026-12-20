@@ -2082,10 +2082,10 @@
         "prefect.cloud",
         "prefect.io"
       ],
-      "reviewed": "2026-12-19",
+      "reviewed": "2026-12-20",
       "evidence": [
         "https://docs.prefect.io/v3/api-ref/rest-api",
-        "recipes/prefect.json (docs-only; not yet replayed)"
+        "recipes/prefect.json (Muse recording 2026-12-19; key made and revoked in a 1.0.51 rehearsal)"
       ]
     },
     "rollbar": {
@@ -2305,10 +2305,10 @@
       "domains": [
         "jup.ag"
       ],
-      "reviewed": "2026-12-19",
+      "reviewed": "2026-12-20",
       "evidence": [
         "https://dev.jup.ag/docs",
-        "recipes/jupiter.json (docs-only; not yet replayed)"
+        "recipes/jupiter.json (Muse recording 2026-12-19; key made and revoked in a 1.0.51 rehearsal)"
       ]
     },
     "instatus": {
@@ -2359,6 +2359,16 @@
       "evidence": [
         "https://docs.imagerouter.io/",
         "recipes/imagerouter.json (Muse run log 2026-12-20; key made and revoked in a 1.0.50 rehearsal)"
+      ]
+    },
+    "flagsmith": {
+      "domains": [
+        "flagsmith.com"
+      ],
+      "reviewed": "2026-12-20",
+      "evidence": [
+        "https://docs.flagsmith.com/integrating-with-flagsmith/flagsmith-api-overview/admin-api",
+        "recipes/flagsmith.json (Muse recording 2026-12-20; key made and revoked in a 1.0.51 rehearsal)"
       ]
     }
   }
