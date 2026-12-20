@@ -421,34 +421,23 @@ export async function cmdGet(c: Ctx, pos: string[], f: Flags, m: Multi): Promise
     throw x;
   }
   try {
-    if (
-      site === "cloudflare" &&
-      !["keystand-token-creator", "keyrack-token-creator", "keygal-token-creator"].includes(label ?? "")
-    ) {
-      const cf = await loadCloudflare();
-      if (cf) {
-        await freshen({ command: "get", site }, c.places);
-        return emitGet(
-          c,
-          await cf.runGet(fl, {
-            perms: m["--perm"] ?? [],
-            scope: m["--scope"] ?? [],
-            env: str(f, "--env") ?? ".env",
-            varName: str(f, "--var"),
-            isNew: !!f["--new"],
-            to: str(f, "--to"),
-            cwd: Deno.cwd(),
-            label,
-            keyId: kid,
-            format: str(f, "--format"),
-            account: str(f, "--account"), // one token creator per Cloudflare login
-            hints: [profile(f)],
-            preset: str(f, "--preset"), // no --perm and no --preset: the wrangler preset
-            detectAccounts: cloudflareDetector(c, profile(f)),
-          }),
-          asJson,
-        );
-      }
+    // sites whose keys are minted through their own API from a master key (recipe apiMint): always two explicit steps,
+    // `get <site> --creator` (make or check the master key) then `get <site> ...` (docs/cli.md, docs/stores.md)
+    const apiGet = API_MINT_GETS[site];
+    if (f["--creator"] && !apiGet) {
+      return emitGet(
+        c,
+        result("error", {
+          site,
+          error: `--creator makes the master key of a site whose keys are minted through its own API (recipe ` +
+            `apiMint); ${site} has none. Sites with one: ${Object.keys(API_MINT_GETS).join(", ")}`,
+        }),
+        asJson,
+      );
+    }
+    if (apiGet) {
+      await freshen({ command: "get", site }, c.places);
+      return emitGet(c, await apiGet(c, fl, f, m, { label, keyId: kid, creator: !!f["--creator"] }), asJson);
     }
     if (!asJson) {
       const doing = `getting a ${site} key (checks the ledger first, then the browser; log in if Chrome asks)…`;
@@ -558,6 +547,15 @@ export function cloudflareDetector(c: Ctx, fallbackProfile: string | null = null
   };
 }
 
+/** `get <site>` for sites minted through their own API from a master key (recipe apiMint). Each takes `creator`:
+ * step 1 (`--creator`) makes or checks the master key; without it, step 2 mints through the API. */
+type ApiMintGet = (
+  c: Ctx,
+  fl: Flow,
+  f: Flags,
+  m: Multi,
+  o: { label: string | null; keyId: string | null; creator: boolean },
+) => Promise<Obj>;
 /** The Cloudflare API module (src/helper/apimint/cloudflare.ts), when present. */
 async function loadCloudflare(): Promise<any | null> {
   try {
@@ -566,6 +564,9 @@ async function loadCloudflare(): Promise<any | null> {
     return null;
   }
 }
+export const API_MINT_GETS: Record<string, ApiMintGet> = {
+  cloudflare: async (c, fl, f, m, o) => await (await import("./port.ts")).cloudflareGet(c, fl, f, m, o),
+};
 
 // ---------------------------------------------------------------- revoke
 /** A revoked key's 1Password item named in this project's .env.tpl (or another env file): where, names only. */

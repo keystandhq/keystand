@@ -93,6 +93,11 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   never lost. No plaintext-file fallback: with no Keychain and no chosen store that can read a key back, Keystand
   refuses to mint. `import` respects the setting too (Keychain off: the chosen readable stores, no safety net; none:
   exit 2).
+- A master key that mints other keys through a site's API (recipe `apiMint`; today the Cloudflare token creator) is
+  delivered to the project's stores like any key (changed by the maintainer 2026-12-20: "Keep in project vault right
+  now"; it used to be the recovery store only), under its own variable (`CLOUDFLARE_TOKEN_CREATOR`, never the app's
+  `CLOUDFLARE_API_TOKEN`). It is made only by step 1 (`get <site> --creator`), never returned by any request, never in
+  the ledger or output, and step 2 reads it back from its stores (ledger pointers) into memory only.
 - Before a mint every target store must be ready, else exit 2. A `pending` ledger row is written before the mint. **The
   mint is never retried automatically**; failed deliveries go to `pending` for `keystand sync`. If a key exists but its
   stores are locked, refuse to mint a duplicate (`--new` overrides).

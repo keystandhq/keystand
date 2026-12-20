@@ -4167,7 +4167,7 @@ async function handleNextJob(job, trace = null) {
     case "manual": // `keystand add <site> --browser`: the popup's paste box for this site (single-use token)
       return handleJob(job, { next: true });
     case "cfaccounts": {
-      // `cloudflare setup` / `get cloudflare` when the token creator can't list accounts: the account id(s) from
+      // `get cloudflare --creator` / `get cloudflare` when the token creator can't list accounts: the account id(s) from
       // dash.cloudflare.com's URL path and account switcher, in this profile's own background tab (closed after).
       // Public ids only; the answer goes to the helper, never through a snapshot. Clicks and types nothing.
       const recipe = a.recipe || {};

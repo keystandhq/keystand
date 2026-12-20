@@ -230,7 +230,7 @@ Cloudflare tokens are made through Cloudflare's own API, not the dashboard form,
 ask for (`src/helper/apimint/cloudflare.ts`).
 
 ```
-keystand cloudflare setup [--paste] [--account <id>]   # once: Keystand's token creator (see below)
+keystand get cloudflare --creator [--account <login>]   # step 1, once per Cloudflare login: Keystand's token creator
 keystand perms --known cloudflare [--json]           # what you can ask for: aliases + every live permission group
 keystand get cloudflare --perm r2:edit --scope bucket=media --label media-uploader [--json]
 keystand get cloudflare --perm dns:edit --scope zone=example.com,ttl=30d,ip=203.0.113.7
@@ -240,19 +240,22 @@ keystand check [<id>]                                # GET /user/tokens/verify w
 keystand revoke <id> --yes                           # DELETE /user/tokens/{id}, then every stored copy
 ```
 
-- **The token creator.** Creating tokens needs a token with User > API Tokens > Edit. `keystand cloudflare
-  setup`
-  first makes one in the browser (the `cloudflare` recipe: the dashboard's "Create additional tokens" template, i.e.
-  `keystand get cloudflare --label keystand-token-creator`); if that fails, or with `--paste`, it prints the steps and
-  reads the token from a hidden prompt (or stdin), verifies it with `/user/tokens/verify` and checks it can list
-  permission groups. It is stored in the recovery store (Keychain) and tracked in the ledger as site `cloudflare`, label
-  `keystand-token-creator`, perms `api_tokens:edit`. Every other `get cloudflare` goes to the API path, so the creator
-  is only ever handed out by `--label keystand-token-creator` or `--id`. Recommended additions to it: Account Settings
-  Read (so `account=<name>` works and a single account is found) and Zone Read (so `zone=<domain>` works); without them
-  pass ids (`account=<id>`, `zone=<zone id>`; `wrangler whoami` shows the account id). `keystand` (Deno) needs no ids:
-  when the creator can't list accounts, `cloudflare setup` and `get cloudflare` read the account id(s) from
-  dash.cloudflare.com (URL path and account switcher) in the creator's Chrome profile, through the helper (never a
-  snapshot), and record them on the creator (`cloudflare.accounts`), so later gets just work.
+- **The token creator.** Creating tokens needs a token with User > API Tokens > Edit. Two explicit steps, the same for
+  every site minted through its API: step 1, `keystand get cloudflare --creator`, makes one in the browser (the
+  `cloudflare` recipe: the dashboard's "Create additional tokens" template); with `--paste` a person at a terminal
+  (never a pipe or an agent) gets the steps and a hidden prompt instead. Step 2, `keystand get cloudflare --perm ...`,
+  mints through the API with it and never opens a browser; with no creator it answers `needs_human`
+  (`reason: cloudflare_creator_needed`) naming step 1. The creator is verified with `/user/tokens/verify`, checked to
+  list permission groups, delivered to the project's stores like any key as `CLOUDFLARE_TOKEN_CREATOR` (never
+  `CLOUDFLARE_API_TOKEN`, so an app doesn't pick it up; changed by the maintainer 2026-12-20, it used to be the Keychain
+  only) and tracked in the ledger as site `cloudflare`, label `keystand-creator` (another Cloudflare login's:
+  `keystand-creator-<Chrome profile>`; the older `keystand-token-creator` still works), perms `api_tokens:edit`. It is
+  never handed out. Recommended additions to it: Account Settings Read (so `account=<name>` works and a single account
+  is found) and Zone Read (so `zone=<domain>` works); without them pass ids (`account=<id>`, `zone=<zone id>`;
+  `wrangler whoami` shows the account id). `keystand` (Deno) needs no ids: when the creator can't list accounts,
+  `get cloudflare` reads the account id(s) from dash.cloudflare.com (URL path and account switcher) in the creator's
+  Chrome profile, through the helper (never a snapshot), and records them on the creator (`cloudflare.accounts`), so
+  later gets just work.
 - **The default token: `--preset wrangler`** (`keystand`). `keystand get cloudflare` with no `--perm` asks for a broad
   token `wrangler` can fully use on the chosen account: Account Settings Read, User Details Read, Memberships Read,
   Workers Scripts, Workers Routes (all zones), Workers KV, R2, D1, Pages, Queues (Edit), Workers Tail Read, Zone, Zone
@@ -289,8 +292,8 @@ keystand revoke <id> --yes                           # DELETE /user/tokens/{id},
   ledger entries linked by `derivedFrom` (no perms, so they're never reused as a token). Revoking the token removes them
   too.
 - **Security.** HTTPS to `api.cloudflare.com/client/v4` only, no redirects, no env proxies, 20 s timeouts. The creator
-  token is read from the recovery store into memory and only ever sent in the Authorization header; errors are redacted.
-  Recipes may say `"apiMint": "cloudflare"` to route perm requests to this module.
+  token is read from its store into memory and only ever sent in the Authorization header; errors are redacted. Recipes
+  may say `"apiMint": "cloudflare"` to route perm requests to this module.
 
 ## Chrome profiles
 

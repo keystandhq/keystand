@@ -3503,7 +3503,7 @@ function describeLayers() {
   };
 }
 
-// Cloudflare account ids on dash.cloudflare.com (`cloudflare setup` when the token creator can't list accounts):
+// Cloudflare account ids on dash.cloudflare.com (`get cloudflare --creator` when the token creator can't list accounts):
 // the account in the URL path and the account switcher's links. In-page, self-contained; reads hrefs and short link
 // text only, clicks nothing. cfAccountsFrom (background side) validates.
 function cfAccountLinks() {

@@ -159,7 +159,10 @@ export async function manualOpenRoute(h: Helper, b: Obj): Promise<Res> {
     return [400, { error: "bad label (letters, digits, . _ -; max 128 chars)" }];
   }
   if (isCreatorRequest(site, label)) {
-    return [400, { error: "the Cloudflare token creator is added with `keystand cloudflare setup --paste`" }];
+    return [400, {
+      error:
+        "the Cloudflare token creator is added with `keystand get cloudflare --creator` (a person at a terminal can add --paste)",
+    }];
   }
   // the paste box goes to the chosen (or only) paired profile; --account is what the ledger records, not a routing hint
   const rt = await h.route(typeof b.profile === "string" ? b.profile : null, site);

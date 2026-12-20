@@ -162,9 +162,14 @@ Keystand knows which Chrome profile is signed in to which site, and as which sit
    is what the token really has. If `notes` say it got less than asked, tell the user.
 - For Wrangler (`wrangler deploy`, `dev`, KV/R2/D1/Pages/Queues): `keystand get cloudflare --json` with no `--perm`
   gives the broad `--preset wrangler` token and writes `CLOUDFLARE_ACCOUNT_ID` next to `CLOUDFLARE_API_TOKEN`.
-- `needs_human` with `then: keystand cloudflare setup`: Keystand has no token creator yet; ask the user to run `keystand cloudflare setup`
-  (it uses their logged-in browser or asks them to paste a token into a hidden prompt, never into the chat).
-- Never ask for `--label keystand-token-creator`: that is Keystand's own token for making tokens.
+- Two explicit steps, the same for every site whose keys are made through its API from a master key: step 1
+  `keystand get cloudflare --creator --json` makes Keystand's token creator in the user's logged-in browser (same
+  approvals as any key; it goes to the project's stores as `CLOUDFLARE_TOKEN_CREATOR`, never shown to you; don't use
+  that variable). Step 2, `keystand get cloudflare --perm ... --json`, makes your token through the API, no browser.
+- `needs_human` with `reason: cloudflare_creator_needed`: no creator yet; run the step-1 command in `human.then`. If
+  step 1 can't make it in the browser, ask the user to run `keystand get cloudflare --creator --paste` themselves at a
+  terminal (a hidden prompt, never the chat). `--paste` from you is refused (`paste_needs_tty`).
+- `--creator` only makes or checks Keystand's own token for making tokens; it never gives it out.
 - `keystand revoke <id> --yes` deletes the token at Cloudflare (ask first); `keystand perms <id> --verify` re-reads it.
 
 ## A whole repo (`keystand get`)
@@ -216,7 +221,7 @@ for `keystand get` with no site.
   (`keystand rotate --resume`); 1 error (nothing changed).
 - The old key keeps working for the grace period (default 3 days; 7 days for sites that don't show last use).
   `keystand rotate --finish` revokes it later. Don't pass `--grace` unless the user asked.
-  Never rotate `keystand-token-creator`.
+  Never rotate the token creator (`keystand-creator`, `keystand-creator-<profile>`, `keystand-token-creator`).
 
 ## Several keys at once
 Before a batch of gets (a new project, a bare `keystand get`, a list of env vars), run `keystand plan <sites or VARs> --json`

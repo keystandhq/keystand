@@ -1524,7 +1524,7 @@ export class Flow {
    * (--profile) was named, only a creator recorded for exactly that login/account (and made under that profile) is
    * reusable. An unrecorded one never matches by default (unlike other keys, where a missing account is lenient). */
   creatorMatches(x: Entry): boolean {
-    const isCreator = x.site === "cloudflare" && CREATOR_LABELS.includes(x.label);
+    const isCreator = x.site === "cloudflare" && labels.isCreatorLabel(x.label);
     if (!isCreator) return true;
     if (this.wantAccount !== null) {
       const w = this.wantAccount.trim().toLowerCase();
@@ -2378,9 +2378,6 @@ export function whyNone(
   const tail = unknown ? ` (${unknown} with no perms recorded: \`keystand perms <id> --set ...\`)` : "";
   return `${n} ${site} key${n !== 1 ? "s" : ""} exist${n === 1 ? "s" : ""} but none has ${what}${tail}`;
 }
-
-/** Cloudflare token creator labels (same list as apimint/cloudflare.ts CREATOR_LABELS: current + old names). */
-const CREATOR_LABELS = ["keystand-token-creator", "keyrack-token-creator", "keygal-token-creator"];
 
 export const sameAccount = (a: unknown, b: unknown) => a == null || b == null || a === b;
 

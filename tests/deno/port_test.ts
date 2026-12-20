@@ -120,10 +120,12 @@ async function setup(reply: Reply) {
 const ledgerOf = async (kr: string): Promise<Obj[]> => JSON.parse(await Deno.readTextFile(`${kr}/ledger.json`));
 
 Deno.test({
-  name: "cloudflare: the token creator minted through the browser goes only to the recovery store, whatever --to says",
+  name:
+    "cloudflare: the token creator (get --creator) goes to the project's stores like any key, as CLOUDFLARE_TOKEN_CREATOR",
   sanitizeResources: false,
   sanitizeOps: false,
   fn: async () => {
+    // changed by the maintainer 2026-12-20: it used to be the recovery store only, whatever --to said
     const t = await setup((job) =>
       job.cmd === "get" ? { key: CF_KEY, account: "me@example.com", profile: "me@example.com" } : job.cmd === "approve" // the new key's approval (mint_approval popup): Approve
         ? { data: { approved: true } }
@@ -142,17 +144,17 @@ Deno.test({
       assertEquals(g.status, 200, g.text);
       const res = g.body.result;
       assertEquals(res.status, "ok", g.text);
-      assertEquals(res.delivered.map((d: Obj) => d.store), ["keychain"]);
-      assert(res.notes.some((n: string) => n.includes("only in the recovery store")), g.text);
+      // the chosen store plus the Keychain, the default delivery order for every key
+      assertEquals(res.delivered.map((d: Obj) => d.store), ["keychain", "env"]);
+      assert(res.notes.some((n: string) => n.includes("this project's stores like any key")), g.text);
       assert(!g.text.includes(CF_KEY));
-      let env = "";
-      try {
-        env = await Deno.readTextFile(`${t.proj}/.env`);
-      } catch { /* no .env at all: right */ }
-      assert(!env.includes(CF_KEY), ".env holds the creator");
+      const env = await Deno.readTextFile(`${t.proj}/.env`);
+      assert(env.split("\n").some((l) => l === `CLOUDFLARE_TOKEN_CREATOR=${CF_KEY}`), ".env lacks the creator");
+      assert(!/^(SOMETHING_ELSE|CLOUDFLARE_API_TOKEN)=/m.test(env), "the creator under another variable");
       const e = (await ledgerOf(t.kr)).find((x) => x.label === "keystand-token-creator")!;
       assertEquals(e.var, "CLOUDFLARE_TOKEN_CREATOR");
-      assertEquals(e.pointers.map((p: Obj) => p.store), ["keychain"]);
+      assertEquals(e.pointers.map((p: Obj) => p.store).sort(), ["env", "keychain"]);
+      assert(!JSON.stringify(await ledgerOf(t.kr)).includes(CF_KEY));
     } finally {
       await t.close();
     }
