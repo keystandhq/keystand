@@ -2317,8 +2317,9 @@ async function gmailFetch(op, where = {}, intoTab = null) {
         await sleep(900);
         const t = await chrome.tabs.get(tab.id).catch(() => null);
         if (!t || !/^https:\/\/mail\.google\.com\//.test(t.url || "")) break; // left Gmail: read nothing more
-        if (!(await refuseOtherSender(tab.id, from, where))) continue;
-        const body = await inGmail(tab.id, KR6.gmailBodyText).catch(() => null);
+        // the body is read only once the newest message's sender is read and is the sender (fails closed); an unread
+        // sender still lets the steps below open or expand that message (they read nothing)
+        const body = (await refuseOtherSender(tab.id, from, where)) ? await inGmail(tab.id, KR6.gmailBodyText).catch(() => null) : null;
         if (body) { code = KR6.extractGmailCode(body); continue; } // no code yet: it may still be loading
         // The row click didn't open it: the same conversation by its thread id (no click at all).
         if (i === 2 && row.thread) await inGmail(tab.id, KR6.gmailOpenThread, row.thread).catch(() => {});

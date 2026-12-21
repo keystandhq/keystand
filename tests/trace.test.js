@@ -101,9 +101,13 @@ async function run({ links, landing, trace = true }) {
       calls.push([o.target.tabId, name]);
       if (name === "signInPage") return [{ result: runTab.url.includes("check-email") ? { route: "magic-link", outcome: "need-link" } : { route: "none", outcome: "stopped", reason: "no-route" } }];
       if (name === "signInPageHints") return [{ result: { signup: false, boxes: false } }];
-      if (name === "signInGmailNewest") return [{ result: { signedIn: true, rows: 1, email: SENDER, at: Date.now() - 60000 } }];
+      // the strict magic-link reader (security review 2026-12-21 H4, M7): the profile's own account slot, a dated search
+      // row whose every participant is the sender, the one row opened, then its newest message (sender, date, links)
+      const at = Date.now() - 30000;
+      if (name === "gmailAccount") return [{ result: ME }];
+      if (name === "gmailSearchRows") return [{ result: { signedIn: true, rows: [{ email: SENDER, emails: [SENDER], at, thread: "abcdef0123", text: "Sign in" }] } }];
       if (name === "gmailOpenRow") return [{ result: true }];
-      if (name === "signInGmailLinks") return [{ result: links }];
+      if (name === "gmailOpenedMessage") return [{ result: { who: SENDER, at, links } }];
       return [{ result: null }];
     } },
     permissions: { contains: async () => false },

@@ -11,6 +11,7 @@ const vm = require("node:vm");
 const mini = require("./minidom.js");
 
 const SENDER = "donotreply@sender.example";
+const ME = "me@example.org";
 const dateTitle = (ms) => new Date(ms).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
 
 const listRow = ({ email = SENDER, name = "Sender", subject, snippet, at = Date.now() - 60000, thread = "18c0ffee12345678" }) =>
@@ -61,17 +62,21 @@ function fakeGmail({ rows, thread, clickOpens = true }) {
     alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
     debugger: { calls: [], onEvent: { addListener: () => {} }, onDetach: { addListener: () => {} }, attach(...a) { this.calls.push(["attach", ...a]); return Promise.resolve(); }, detach(...a) { this.calls.push(["detach", ...a]); return Promise.resolve(); }, sendCommand(...a) { this.calls.push(["sendCommand", ...a]); return Promise.resolve({}); } }, // background.js registers CDP listeners at load
     runtime: { onStartup: { addListener: () => {} }, onInstalled: { addListener: () => {} }, onMessage: { addListener: () => {} }, getManifest: () => ({ version: "0.2.0" }), id: "fakeid" },
-    identity: { getProfileUserInfo: async () => ({ email: "" }) },
+    // the profile's own Google account, shown in Gmail slot 0 (security review 2026-12-21 M7: only that slot is read)
+    identity: { getProfileUserInfo: async () => ({ email: ME }) },
     cookies: { getAll: async () => [] },
     tabs: {
       get: async () => gmailTab,
       create: async (o) => { gmailTab.url = o.url; state.hash = "#" + o.url.split("#")[1]; return gmailTab; },
-      update: async () => gmailTab,
+      // the reader opens the inbox first, then moves the tab to its slot's search
+      update: async (_id, o) => { if (o && o.url) { gmailTab.url = o.url; state.hash = "#" + o.url.split("#")[1]; state.page = "list"; } return gmailTab; },
       remove: async (id) => { removed.push(id); },
       query: async () => [gmailTab],
     },
     windows: { update: async () => ({}) },
     scripting: { executeScript: async (o) => {
+      // the account check (which slot is the profile's) is answered first and not counted as a read of the mail
+      if (o.func && o.func.name === "gmailAccount") return [{ result: ME }];
       execs.push(o.func && o.func.name);
       show();
       const result = inPage(o.func)(...(o.args || []));
@@ -90,7 +95,8 @@ function fakeGmail({ rows, thread, clickOpens = true }) {
   ctx.self = ctx;
   ctx.importScripts = (...files) => { for (const f of files) vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "extension", f), "utf8"), ctx, { filename: f }); };
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "extension", "background.js"), "utf8"), ctx, { filename: "background.js" });
-  const fetch = (op) => vm.runInContext("gmailFetch", ctx)({ want: "code", since: 20, ...op }, {});
+  // the person's switches (security review 2026-12-21 H3): a code needs email_codes, a link magic_links
+  const fetch = (op) => vm.runInContext("gmailFetch", ctx)({ want: "code", since: 20, policy: { email_codes: true, magic_links: true }, ...op }, {});
   const job = (args) => vm.runInContext("handleNextJob", ctx)({ cmd: "gmailcode", args });
   return { fetch, job, execs, removed, state };
 }
