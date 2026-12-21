@@ -84,7 +84,16 @@
     const want = window.__ksAutoConfirm;
     if (want) {
       window.__ksAutoConfirm = null;
-      return String(msg).toLowerCase().includes(String(want).toLowerCase());
+      // OK only for the expected words, whole (never inside another word), at least 3 characters and never a bare
+      // ok/yes/true (security review 2026-12-21 M4; the debugger path's nativeAnswer has the same rule)
+      const w = String(want).replace(/\s+/g, " ").trim().toLowerCase();
+      if (w.length < 3 || /^(ok|okay|yes|y|true|confirm)$/.test(w)) return false;
+      const m = String(msg).replace(/\s+/g, " ").toLowerCase();
+      for (let i = m.indexOf(w); i >= 0; i = m.indexOf(w, i + 1)) {
+        const b = m[i - 1] || " ", c = m[i + w.length] || " ";
+        if (!/[\p{L}\p{N}_]/u.test(b) && !/[\p{L}\p{N}_]/u.test(c)) return true;
+      }
+      return false;
     }
     return origConfirm.call(window, msg);
   };

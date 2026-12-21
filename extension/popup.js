@@ -19,23 +19,11 @@ const say = (t) => { $("msg").textContent = t; };
 const chromeMajor = () => ((navigator.userAgent.match(/Chrome\/(\d+)/) || [])[1] || null);
 const openTab = (url) => chrome.tabs.create({ url });
 
-async function runSite(n) {
-  say("Running…");
-  const r = await send({ type: "run", site: n });
-  if (!r.ok) {
-    say(r.error);
-    if (r.manual) return renderManual();
-    const row = h("div", { class: "row" });
-    if (r.recipeMeta && r.recipeMeta.source !== "user") {
-      // Identifiers only: no page URLs, button text, emails or keys go into the report.
-      const env = { engine: r.engine, extension: chrome.runtime.getManifest().version, chrome: chromeMajor() };
-      row.append(h("button", { onclick: () => openTab(reportUrl(n, r.recipeMeta, r.errorInfo, env)) }, "Report broken"));
-    }
-    if (row.children.length) $("msg").append(row);
-    return;
-  }
-  await navigator.clipboard.writeText(r.key).catch(() => {});
-  say(`Got ${mask(r.key)} (copied to clipboard)`);
+// "Get key" no longer runs in the popup (security review 2026-12-21 M1): a key is made only through the helper, which
+// writes the pending ledger row first and saves the key to the user's stores; the popup never holds a key, and nothing
+// goes to the OS clipboard. The button says which command does it.
+function runSite(n) {
+  say(`Run \`keystand get ${n}\` in a terminal: the helper makes the key and saves it to your stores (never the clipboard).`);
 }
 
 // Finish by hand: a run stopped at or after the "create" click, so a key may exist on the site.

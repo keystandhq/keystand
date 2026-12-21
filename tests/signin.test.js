@@ -922,9 +922,13 @@ async function magicRun({ links, landing, top, policy = { ...ALL, magic_links: t
       const name = o.func && o.func.name;
       calls.push(["exec", o.target.tabId, o.world, name]);
       if (name === "signInPage") return [{ result: runTab.url.includes("check-email") ? { route: "magic-link", outcome: "need-link" } : { route: "none", outcome: "stopped", reason: "no-route" } }];
-      if (name === "signInGmailNewest") return [{ result: top || { signedIn: true, rows: 1, email: SENDER, at: Date.now() - 60000 } }];
+      // the strict reader (security review 2026-12-21 H4, M7): the profile's own account, the search rows (dated, every
+      // participant), the one row opened, then its newest message (sender and date read, links outside quotes)
+      const t = top || { signedIn: true, rows: 1, email: SENDER, at: Date.now() - 60000 };
+      if (name === "gmailAccount") return [{ result: ME }];
+      if (name === "gmailSearchRows") return [{ result: { signedIn: true, rows: [{ email: t.email, emails: [t.email], at: t.at, thread: "abcdef0123", text: "Sign in" }] } }];
       if (name === "gmailOpenRow") return [{ result: true }];
-      if (name === "signInGmailLinks") return [{ result: links }];
+      if (name === "gmailOpenedMessage") return [{ result: { who: t.email, at: t.at, links } }];
       return [{ result: null }];
     } },
     permissions: { contains: async () => false },
@@ -934,10 +938,13 @@ async function magicRun({ links, landing, top, policy = { ...ALL, magic_links: t
   ctx.self = ctx;
   ctx.importScripts = (...files) => { for (const f of files) vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "extension", f), "utf8"), ctx, { filename: f }); };
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "extension", "background.js"), "utf8"), ctx, { filename: "background.js" });
+  // the reader's bounded waits on a fast clock: each look at the time is 200 ms later (sleeps are immediate here)
+  vm.runInContext("{ const real = Date.now; let t = real(); Date.now = () => (t += 200); }", ctx);
   const log = [];
   const recipe = { site: "example", domains: ["example.com"], startUrl: "https://app.example.com/keys", signIn: { emailCode: { from: SENDER, since: 10 } } };
   const ok = await vm.runInContext("trySignIn", ctx)(7, recipe, policy, log);
-  return { ok, log, updates, removed, calls, runTab };
+  // the Gmail tab's own moves (inbox, then the profile's slot's search) are not navigation of the run's tab
+  return { ok, log, updates: updates.filter((u) => u[0] !== 9), removed, calls, runTab };
 }
 
 test("background magic link: one valid link -> opened in the run's tab, the Gmail tab closed, nothing of it logged", async () => {
@@ -949,17 +956,18 @@ test("background magic link: one valid link -> opened in the run's tab, the Gmai
   assert.ok(r.calls.some((c) => c[0] === "create" && c[1] === false), "Gmail opened in a background tab");
   assert.ok(!JSON.stringify(r.log).includes("token"), "the link is never in the events");
   const gm = r.calls.filter((c) => c[1] === 9).map((c) => c[3]);
-  assert.deepStrictEqual([...new Set(gm)], ["signInGmailNewest", "gmailOpenRow", "gmailOpenedSender", "signInGmailLinks"], "only the minimal Gmail reads and the one row click");
+  assert.deepStrictEqual([...new Set(gm)], ["gmailAccount", "gmailSearchRows", "gmailOpenRow", "gmailOpenedMessage"], "only the minimal Gmail reads and the one row click");
 });
 
 test("background magic link: two links, wrong sender, stale, off-domain landing -> stopped with a fixed reason", async () => {
   const two = await magicRun({ links: [{ href: MAGIC, text: "Sign in" }, { href: "https://app.example.com/auth/magic?token=other", text: "Sign in" }] });
   assert.deepStrictEqual([two.ok, two.log.filter((e) => e.event !== "signin-step").map((e) => e.line), two.updates], [false, ["signin: magic-link stopped (links-several)"], []]);
   const wrong = await magicRun({ links: [{ href: MAGIC, text: "Sign in" }], top: { signedIn: true, rows: 1, email: "someone.else@example.net", at: Date.now() } });
-  assert.deepStrictEqual([wrong.log.filter((e) => e.event !== "signin-step").map((e) => e.line), wrong.updates], [["signin: magic-link stopped (wrong-sender)"], []]);
+  // another sender's row is never picked (KR6.pickGmailRow): no message of ours arrives in the bounded wait
+  assert.deepStrictEqual([wrong.log.filter((e) => e.event !== "signin-step").map((e) => e.line), wrong.updates], [["signin: magic-link stopped (no-email)"], []]);
   assert.ok(!wrong.calls.some((c) => c[3] === "gmailOpenRow"), "a message from someone else is never opened");
   const stale = await magicRun({ links: [{ href: MAGIC, text: "Sign in" }], top: { signedIn: true, rows: 1, email: SENDER, at: Date.now() - 3600000 } });
-  assert.deepStrictEqual(stale.log.filter((e) => e.event !== "signin-step").map((e) => e.line), ["signin: magic-link stopped (message-stale)"]);
+  assert.deepStrictEqual(stale.log.filter((e) => e.event !== "signin-step").map((e) => e.line), ["signin: magic-link stopped (no-email)"]);
   const off = await magicRun({ links: [{ href: MAGIC, text: "Sign in" }], landing: "https://phish.example.net/landing" });
   assert.deepStrictEqual([off.ok, off.log.filter((e) => e.event !== "signin-step").map((e) => e.line)], [false, ["signin: magic-link stopped (off-domain)"]]);
   assert.ok(!JSON.stringify(off.log).includes("phish"), "never the landing URL either");

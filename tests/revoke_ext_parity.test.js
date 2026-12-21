@@ -583,7 +583,8 @@ test("method auto with a named control, another method, or without our key's nam
 // fetch the page makes once the trace is armed. The Gmail tab is a stand-in: its in-page readers answer from `mail`.
 const hook = require("../extension/net-hook.js");
 let listAnswer = null; // the body of the site's own keys-list answer, or null (no request)
-const siteFetch = async () => ({ status: 200, headers: { get: () => null }, clone: () => ({ text: async () => listAnswer }) });
+// a real Response: net-hook.js reads answers only through the natives it took at install (security review 2026-12-21 M2)
+const siteFetch = async () => new Response(listAnswer, { status: 200 });
 globalThis.fetch = siteFetch;
 hook.install(globalThis);
 const pageAsks = () => { if (listAnswer !== null) globalThis.fetch("https://dashboard.example.com/api/keys"); };
@@ -595,7 +596,8 @@ chrome.scripting.executeScript = async (o) => {
   if (t && /^https:\/\/mail\.google\.com\//.test(t.url)) {
     const n = o.func && o.func.name;
     const m = mail || { rows: [] };
-    const res = n === "gmailSearchRows" ? { rows: m.rows, signedIn: true }
+    const res = n === "gmailAccount" ? "me@example.org" // the profile's own account (security review 2026-12-21 M7)
+      : n === "gmailSearchRows" ? { rows: m.rows, signedIn: true }
       : n === "gmailOpenRow" ? true
       : n === "gmailOpenedSender" ? (m.sender || null)
       : n === "gmailBodyText" ? (m.body || "")
@@ -607,6 +609,7 @@ chrome.scripting.executeScript = async (o) => {
   if (o.func && o.func.name === "netTraceArm") setTimeout(pageAsks, 0);
   return out;
 };
+chrome.identity.getProfileUserInfo = async () => ({ email: "me@example.org" });
 const origCreate = chrome.tabs.create;
 chrome.tabs.create = async (o) => { if (/^https:\/\/mail\.google\.com\//.test(o.url || "")) gmailTabs++; return origCreate(o); };
 const listOf = (...names) => JSON.stringify({ data: names.map((name, i) => ({ id: "k" + i, name })), has_more: false });
@@ -752,3 +755,16 @@ for (const [why, links] of [
     assert.deepStrictEqual(hits, ["del-ours", "confirm"]);
   });
 }
+
+test("M2 (security review 2026-12-21): page script patching built-ins after net-hook.js loaded can't forge an 'absent' verdict", () => {
+  // net-hook.js loaded in its own realm (as at document_start); then that realm's page patches Array.prototype.some (and
+  // String.prototype.includes) the way a forger would: the old summary called them and answered "absent" for our key
+  const ctx = vm.createContext({ module: { exports: {} }, process: { versions: { node: "x" } }, URL });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "extension", "net-hook.js"), "utf8"), ctx);
+  const LT = ctx.module.exports.LT;
+  vm.runInContext(`Array.prototype.some = function (f) { return f({ ours: false, keysCall: true, paged: false, entries: 3 }); };
+    String.prototype.includes = function () { return false; };`, ctx);
+  const s = LT.summarize("https://dashboard.example.com/api/keys", listOf("other-key", N), { label: N, siteKeyId: "" });
+  assert.strictEqual(s.ours, true, "ours is still seen");
+  assert.strictEqual(LT.verdictOf([s]), "ours");
+});

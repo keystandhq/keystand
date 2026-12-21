@@ -145,9 +145,12 @@ test("menu items: only inside the menu the row button controls", async () => {
   const hits = [];
   document.querySelectorAll("[role=menuitem]").forEach((m) => m.addEventListener("click", () => hits.push(m.parentElement.getAttribute("id"))));
   assert.ok((await engine.listKeyRows({ click: { display: B + "aaaa", text: "Actions", sure: true } })).clicked);
-  assert.ok((await engine.revokeStep({ kind: "menu", text: "Delete" })).ok);
-  // The mock menu never reacts, so the click escalation may try the same item again (bare click, then a pointer
-  // sequence). What matters: only our row's menu is ever touched.
+  // The mock menu never reacts: the escalation tries the bare click, then a pointer sequence; with no layout there is no
+  // verified point for a trusted click, so it stops there (security review 2026-12-21 H2), never a second click() of
+  // the item. What matters: only our row's menu is ever touched.
+  const r = await engine.revokeStep({ kind: "menu", text: "Delete" });
+  assert.strictEqual(r.code, "trusted-click-covered", JSON.stringify(r));
+  assert.strictEqual((await engine.revokeStep({ kind: "menu", text: "Delete" })).again, true, "pressed once: never again");
   assert.ok(hits.length >= 1 && hits.every((h) => h === "menu-ours"), `clicked: ${hits}`);
 });
 

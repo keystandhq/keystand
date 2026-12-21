@@ -31,58 +31,95 @@
   var KEYS_CALL = /key|token|secret|credential|apikey/i;
   var PAGED_FIELD = /^(next|nextcursor|next_cursor|nextpage|next_page|nexttoken|next_token|cursor|after|endcursor|end_cursor)$/i;
   var MORE_FIELD = /^(hasmore|has_more|hasnextpage|has_next_page|more|truncated)$/i;
-  var esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  var isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+  var KEYISH_FIELD = /^(id|uuid|name|label|title|key|keys|token|prefix|key_?prefix|key_?id|token_?id|created(_?at)?|creat(ed|ion)_?date|last_?used(_?at)?|expires?(_?at)?|masked|hint|partial|scopes?)$/i;
+  var PATH_OF = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*([^?#]*)/i;
+  var N = {
+    apply: Reflect.apply,
+    includes: String.prototype.includes,
+    replace: String.prototype.replace,
+    trim: String.prototype.trim,
+    test: RegExp.prototype.test,
+    exec: RegExp.prototype.exec,
+    parse: JSON.parse,
+    isArray: Array.isArray,
+    keys: Object.keys,
+    RegExp
+  };
+  var call = (f, self, ...args) => N.apply(f, self, args);
+  var rtest = (re, s) => call(N.test, re, s);
+  var esc = (s) => call(N.replace, s, /[.*+?^${}()|[\]\\]/g, "\\$&");
+  var isObj = (v) => !!v && typeof v === "object" && !N.isArray(v);
   function shape(v) {
-    let best = -1, paged = false;
+    let best = -1, paged = false, keyish = false;
     const walk = (x, depth) => {
       if (depth > 4) return;
-      if (Array.isArray(x)) {
-        if (x.every((e) => isObj(e)) && x.length > best) best = x.length;
-        for (const e of x.slice(0, 50)) walk(e, depth + 1);
+      if (N.isArray(x)) {
+        const arr = x;
+        let all = true;
+        for (let i = 0; i < arr.length; i++) {
+          if (!isObj(arr[i])) {
+            all = false;
+            break;
+          }
+        }
+        if (all && arr.length > best) {
+          best = arr.length;
+          keyish = arr.length > 0;
+          for (let i = 0; i < arr.length && i < 50 && keyish; i++) {
+            const ks = N.keys(arr[i]);
+            let named = false;
+            for (let k = 0; k < ks.length && !named; k++) if (rtest(KEYISH_FIELD, ks[k])) named = true;
+            keyish = named;
+          }
+        }
+        for (let i = 0; i < arr.length && i < 50; i++) walk(arr[i], depth + 1);
       } else if (isObj(x)) {
-        for (const [k, val] of Object.entries(x)) {
-          if (PAGED_FIELD.test(k) && val != null && val !== "" && val !== false) paged = true;
-          if (MORE_FIELD.test(k) && val === true) paged = true;
-          if (isObj(val) || Array.isArray(val)) walk(val, depth + 1);
+        const ks = N.keys(x);
+        for (let i = 0; i < ks.length; i++) {
+          const k = ks[i], val = x[k];
+          if (rtest(PAGED_FIELD, k) && val != null && val !== "" && val !== false) paged = true;
+          if (rtest(MORE_FIELD, k) && val === true) paged = true;
+          if (isObj(val) || N.isArray(val)) walk(val, depth + 1);
         }
       }
     };
     walk(v, 0);
     return {
-      entries: Math.max(best, 0),
+      entries: best > 0 ? best : 0,
       paged,
-      found: best >= 0
+      found: best >= 0,
+      keyish
     };
   }
   function summarize(url, text, known) {
-    if (text.length > TRACE_MAX_BODY) return null;
-    const label = (known.label ?? "").trim(), id = (known.siteKeyId ?? "").trim();
-    const ours = !!label && text.includes(label) || id.length >= 6 && new RegExp(`(^|[^A-Za-z0-9_-])${esc(id)}($|[^A-Za-z0-9_-])`).test(text);
+    if (typeof text !== "string" || text.length > TRACE_MAX_BODY) return null;
+    const label = call(N.trim, String(known.label ?? "")), id = call(N.trim, String(known.siteKeyId ?? ""));
+    const ours = !!label && call(N.includes, text, label) || id.length >= 6 && rtest(new N.RegExp(`(^|[^A-Za-z0-9_-])${esc(id)}($|[^A-Za-z0-9_-])`), text);
     let j;
     try {
-      j = JSON.parse(text);
+      j = N.parse(text);
     } catch {
       return null;
     }
     const s = shape(j);
     if (!ours && !s.found) return null;
-    let path = url;
-    try {
-      path = new URL(url).pathname + new URL(url).search;
-    } catch {
-    }
+    const m = call(N.exec, PATH_OF, String(url));
+    const path = m ? m[1] : "";
+    const list = s.entries > 0 && s.keyish;
     return {
       ours,
       entries: s.entries,
-      keysCall: KEYS_CALL.test(path),
+      keysCall: list && rtest(KEYS_CALL, path),
       paged: s.paged
     };
   }
   function verdictOf(seen) {
-    if (seen.some((s) => s.ours)) return "ours";
-    if (seen.some((s) => s.keysCall && !s.paged)) return "absent";
-    return "unseen";
+    let absent = false;
+    for (let i = 0; i < seen.length; i++) {
+      if (seen[i].ours) return "ours";
+      if (seen[i].keysCall && !seen[i].paged && seen[i].entries > 0) absent = true;
+    }
+    return absent ? "absent" : "unseen";
   }
   // ---- end of generated src/core/listtrace.ts ----
     return { summarize, verdictOf, TRACE_MAX_BODY, TRACE_MAX_SEEN };
@@ -109,6 +146,22 @@
     if (win.__ksNetInstalled) return;
     const def = (name, value) => Object.defineProperty(win, name, { value, writable: false, configurable: false, enumerable: false });
     def("__ksNetInstalled", true);
+    // The natives the list-response trace reads answers with, taken now (document_start, before any page script): a
+    // page that later patches Promise.prototype.then, Response.prototype.text/clone/status, the XHR getters, URL or
+    // Array.prototype.push can't hand the trace an answer the network didn't give (security review 2026-12-21 M2).
+    // Called only through Reflect.apply, itself taken now.
+    const apply = Reflect.apply;
+    const getter = (C, k) => { try { const d = C && Object.getOwnPropertyDescriptor(C.prototype, k); return d && d.get; } catch (_) { return null; } };
+    const N = {
+      then: Promise.prototype.then,
+      URL: win.URL,
+      Rs: win.Response, clone: win.Response && win.Response.prototype.clone, text: win.Response && win.Response.prototype.text,
+      rStatus: getter(win.Response, "status"),
+      xStatus: getter(win.XMLHttpRequest, "status"), xText: getter(win.XMLHttpRequest, "responseText"),
+      xType: getter(win.XMLHttpRequest, "responseType"), xResp: getter(win.XMLHttpRequest, "response"),
+      stringify: JSON.stringify, toLower: String.prototype.toLowerCase, endsWith: String.prototype.endsWith,
+    };
+    const nat = (f, self, args) => apply(f, self, args || []);
     let arm = null, found = null, count = 0;
     const armed = (url) => !!arm && Date.now() < arm.until && typeof url === "string" && url.startsWith(arm.urlPrefix);
     const absolute = (u) => { try { return new URL(String(u), win.location.href).href; } catch (_) { return ""; } };
@@ -122,9 +175,14 @@
     const traced = (url) => {
       if (!trace || Date.now() >= trace.until || typeof url !== "string") return false;
       try {
-        const u = new URL(url);
-        const h = u.hostname.toLowerCase();
-        return u.protocol === "https:" && trace.hosts.some((d) => h === d || h.endsWith("." + d));
+        const u = new N.URL(url);
+        if (u.protocol !== "https:") return false;
+        const h = nat(N.toLower, u.hostname);
+        for (let i = 0; i < trace.hosts.length; i++) {
+          const d = trace.hosts[i];
+          if (h === d || nat(N.endsWith, h, ["." + d])) return true;
+        }
+        return false;
       } catch (_) { return false; }
     };
     const traceAnswer = (url, status, text) => {
@@ -132,7 +190,7 @@
       if (trace.seen.length >= LT.TRACE_MAX_SEEN) return;
       try {
         const s = LT.summarize(url, text, { label: trace.label, siteKeyId: trace.siteKeyId });
-        if (s) trace.seen.push({ ours: !!s.ours, entries: Number(s.entries) || 0, keysCall: !!s.keysCall, paged: !!s.paged });
+        if (s) trace.seen[trace.seen.length] = { ours: !!s.ours, entries: Number(s.entries) || 0, keysCall: !!s.keysCall, paged: !!s.paged };
       } catch (_) {}
     };
 
@@ -144,13 +202,20 @@
         try {
           const url = absolute(typeof input === "string" ? input : (input && input.url) || input);
           if (armed(url) || traced(url)) {
-            p.then((res) => {
+            // the native then, clone, text and status (taken at install): a patched prototype can't feed this a forged answer
+            // (a world with no Response at all, a test's stand-in, reads the answer the plain way)
+            nat(N.then, p, [(res) => {
               try {
                 const len = Number(res.headers && res.headers.get && res.headers.get("content-length")) || 0;
                 if (len > MAX) return;
-                res.clone().text().then((t) => { consider(url, t); traceAnswer(url, res.status, t); }, () => {});
+                if (N.clone && N.text && N.rStatus) {
+                  const status = nat(N.rStatus, res);
+                  nat(N.then, nat(N.text, nat(N.clone, res)), [(t) => { consider(url, t); traceAnswer(url, status, t); }, () => {}]);
+                } else {
+                  res.clone().text().then((t) => { consider(url, t); traceAnswer(url, res.status, t); }, () => {});
+                }
               } catch (_) {}
-            }, () => {});
+            }, () => {}]);
           }
         } catch (_) {}
         return p;
@@ -171,10 +236,13 @@
           if (armed(url) || traced(url)) {
             this.addEventListener("load", () => {
               try {
-                const rt = this.responseType;
-                const t = rt === "" || rt === "text" ? this.responseText : rt === "json" ? JSON.stringify(this.response) : null;
+                // the native getters (taken at install): an instance's own forged status or responseText is never read
+                const g = N.xType && N.xText && N.xResp && N.xStatus;
+                const rt = g ? nat(N.xType, this) : this.responseType;
+                const body = rt === "json" ? (g ? nat(N.xResp, this) : this.response) : null;
+                const t = rt === "" || rt === "text" ? (g ? nat(N.xText, this) : this.responseText) : rt === "json" ? nat(N.stringify, null, [body]) : null;
                 consider(url, t);
-                traceAnswer(url, this.status, t);
+                traceAnswer(url, g ? nat(N.xStatus, this) : this.status, t);
               } catch (_) {}
             });
           }

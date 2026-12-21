@@ -96,6 +96,10 @@ export const DESTRUCTIVE_RE = new RegExp(
   `${B_START}(?:delete|revok|remov|destroy|deactivat|disabl|eras|wipe|purg|terminat|invalidat|regenerat|rotat|reset|unsubscrib|downgrad|transfer)`,
   "iu",
 );
+/** Words that end or hide a key without saying delete (security review 2026-12-21 M3): a driven click on one is refused
+ *  as destructive, and a rowclick with one asks the human (src/helper/drive.ts DESTRUCTIVE), in both runners. Kept out of
+ *  DESTRUCTIVE_RE, which also vets recipes' create steps (an "Expiration" field there is no delete). */
+export const DRIVE_DESTRUCTIVE_RE = /\b(?:trash|expire|archive|discard)/iu;
 const BULK_VERB = "(?:revoke|delete|remove|reset|invalidate|expire|clear|regenerate|roll|rotate|disable|deactivate)";
 const BULK_RE = new RegExp(
   `^${BULK_VERB}\\b(?:.{0,30}\\b(?:all|every|everything)\\b|` +
@@ -108,6 +112,8 @@ const BULK_RE = new RegExp(
  * "Delete all", "Reset keys"). Such a control is never pressed: a revoke is one key's row, never the whole account.
  * Pass one label (text, aria-label, title), not a page.
  */
+/** BULK_RE's source, for in-page functions that run alone in the page (engine.js revokeStep builds it with flags "iu"). */
+export const BULK_RE_SOURCE: string = BULK_RE.source;
 export function revokesMany(label: string | null | undefined): boolean {
   return BULK_RE.test((label ?? "").normalize("NFKC").replace(/\s+/g, " ").trim());
 }

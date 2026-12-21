@@ -1494,6 +1494,55 @@ async function revokeOnSiteRun(
   if (d.alreadyGone === true) {
     // the keys list loaded and no row looks like our key: it is gone from the site (deleted there, by hand or by another
     // run). Recorded as revoked with that note; the stored copies are cleared by the same marker+id rule as any revoke.
+    // Security review 2026-12-21 M2: the stored key is checked first when it can be. Still working (2xx) is not gone:
+    // nothing is deleted anywhere. Gone only by the list's own JSON answer (list-response, read in the page) and no
+    // check to agree: kept, could not verify (a later `keystand check` seeing 401 settles it).
+    let gck: boolean | null = null;
+    try {
+      const held = secret ?? (e.sha256 ? await fl.readKey(e.id) : null);
+      if (held && recipe?.check) {
+        const parts = e.idPart ? await fl.partsFor(e) : null;
+        const gctx = { ...checkCtxOf(e), ...(parts ? { parts } : {}) };
+        const gv = await h.verdictFor(recipe, held.revealStr(), e.site, gctx);
+        gck = gv[0];
+      }
+    } catch { /* no clear answer */ }
+    const byList = d.by === "list-response" || d.matchedBy === "list-response";
+    if (gck === true || (gck === null && byList)) {
+      const still = gck === true;
+      await fl.addEvent(e.id, "revoke proof", still ? "not-found-but-still-valid" : "not-found-unverified").catch(
+        () => {},
+      );
+      if (still) {
+        return [200, {
+          ...result("error", {
+            entry: e,
+            site: e.site,
+            error:
+              "no row of our key on the site's list, but the stored key still works, so it is NOT revoked; nothing was deleted from the stores",
+          }),
+          reason: "key_still_valid",
+          proof: "check",
+          key: flags,
+          blast,
+        }];
+      }
+      return [200, {
+        ...result("partial", {
+          entry: e,
+          site: e.site,
+          action: "revoked-unverified",
+          notes: [
+            "the site's list answer did not name our key, but nothing else proves it is gone: the stored copies are kept",
+          ],
+          human: human("Run the check: an invalid key means it is gone", `keystand check ${e.id}`),
+        }),
+        reason: "could_not_verify",
+        proof: "unverified",
+        key: flags,
+        blast,
+      }];
+    }
     await fl.addEvent(e.id, "revoke row chosen", "not found on the site, assumed already deleted").catch(() => {});
     if (siteOnly) {
       return [200, {

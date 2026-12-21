@@ -157,3 +157,14 @@ Deno.test({
     assert(r.body.matchedBy !== "dead-check");
   },
 });
+
+Deno.test({
+  name:
+    "revoke: 'already gone' only by the list's own JSON answer (list-response) with no check to agree keeps the stored copies (security review 2026-12-21 M2)",
+  ignore: !HAVE,
+  async fn() {
+    const r = await run({}, { ok: true, data: { revoked: false, alreadyGone: true, by: "list-response" } });
+    assertEquals(r.body.status, "partial", JSON.stringify(r.body));
+    assertEquals([r.body.reason, r.body.proof, r.stored.status], ["could_not_verify", "unverified", "active"]);
+  },
+});

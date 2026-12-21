@@ -34,7 +34,7 @@ import {
   overlayConfirmPage,
   pinInlinePage,
 } from "../core/revoke_page.ts";
-import { revokesMany } from "../core/patterns.ts";
+import { BULK_RE_SOURCE, revokesMany } from "../core/patterns.ts";
 // a revoke through several pages or a panel (rowOpen + after, panel): the same reading, page checks and panel finder as
 // the Playwright runner (src/playwright/revoke.ts revokeMultiPage)
 import {
@@ -108,6 +108,7 @@ export {
 };
 export {
   AUTO_SENTENCE,
+  BULK_RE_SOURCE,
   classify,
   CREATE_KEY_SOURCE,
   expirePage,
@@ -585,6 +586,50 @@ export function gmailOpenedSender(_arg: null): string | null {
   const last = items.length ? items[items.length - 1] : null;
   const who = last ? last.querySelector("span.gD[email]") : null;
   return who ? String(who.getAttribute("email") || "") || null : null;
+}
+
+/** IN-PAGE (Gmail tab, a conversation open, ISOLATED world): the NEWEST message only (the thread's last expanded
+ *  message), as tools/pw_gmail.ts gmailOpenedSrc: its sender address ("" when unread: the caller fails closed), its own
+ *  date (null when unread) and the links of its body, never those in quoted text (.gmail_quote, .im: an older
+ *  message's). null while the newest body isn't drawn: never the message before it. Self-contained. */
+export function gmailOpenedMessage(
+  _arg: null,
+): { who: string; at: number | null; links: { href: string; text: string }[] } | null {
+  const items = Array.from(document.querySelectorAll("[role=listitem]")).filter((e) =>
+    !!e.querySelector(".a3s, .kv, .kQ, .adn")
+  );
+  const last = items.length ? items[items.length - 1] : null;
+  if (!last) return null;
+  const bodies = Array.from(last.querySelectorAll("div.a3s")).filter((e) =>
+    !(e.parentElement && e.parentElement.closest("div.a3s"))
+  );
+  if (!bodies.length) return null;
+  const who = last.querySelector("span.gD[email]");
+  const dt = last.querySelector("span.g3[title], .g3[title]");
+  const n = dt
+    ? Date.parse(String(dt.getAttribute("title") || "").replace(/[\u202f\u00a0]/g, " ").replace(/ at /, " "))
+    : NaN;
+  const links: { href: string; text: string }[] = [];
+  for (
+    const a of Array.from(bodies[bodies.length - 1].querySelectorAll("a[href]")).slice(0, 200) as HTMLAnchorElement[]
+  ) {
+    if (a.closest(".gmail_quote, .im")) continue;
+    links.push({
+      href: String(a.href || a.getAttribute("href") || ""),
+      text: String(a.textContent || "").replace(/\s+/g, " ").trim().slice(0, 200),
+    });
+  }
+  return { who: who ? String(who.getAttribute("email") || "") : "", at: Number.isFinite(n) ? n : null, links };
+}
+
+/** IN-PAGE (Gmail tab): the address of the account this Gmail slot shows, from the account button's label ("Google
+ *  Account: Name (address)"), as tools/pw_gmail.ts gmailAccountSrc; never the page title. null when none. */
+export function gmailAccount(_arg: null): string | null {
+  for (const a of Array.from(document.querySelectorAll("a[aria-label*='Google Account']")).slice(0, 5)) {
+    const m = String(a.getAttribute("aria-label") || "").match(/\(([^()\s]+@[^()\s]+)\)\s*$/);
+    if (m) return m[1].toLowerCase();
+  }
+  return null;
 }
 
 /** IN-PAGE (Gmail tab, the search open): open one conversation by its thread id without a click: the

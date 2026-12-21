@@ -76,7 +76,9 @@
           "src/helper/stores/base.ts Secret (redacted toString/toJSON; refuses serialisation)",
           "extension/snapshot.js (page snapshots mask key-like text)"
         ],
-        "grep": ["\\.reveal\\(|\\.revealStr\\( (every place a key's value is used; audit section secrets.revealSites lists each with its reason)"],
+        "grep": [
+          "\\.reveal\\(|\\.revealStr\\( (every place a key's value is used; audit section secrets.revealSites lists each with its reason)"
+        ],
         "tests": [
           "tests/deno/mcp_test.ts: mcp: no tool result ever carries a key value (helper answers are masked on the way out)",
           "tests/deno/stores_core_test.ts: Secret: redacted everywhere",
@@ -147,7 +149,10 @@
           "src/core/recipe/lint_v1.ts and lint_v2.ts (closed list of fields; unknown fields fail)",
           "extension/engine.js doStep, extension/replay.js (the interpreter)"
         ],
-        "tests": ["tests/deno/lint_test.ts", "tests/deno/carry_cli_test.ts: recipe lint: the repo passes (exit 0); an off-domain check fails (exit 1) naming check.url"],
+        "tests": [
+          "tests/deno/lint_test.ts",
+          "tests/deno/carry_cli_test.ts: recipe lint: the repo passes (exit 0); an off-domain check fails (exit 1) naming check.url"
+        ],
         "audit": ["recipes"]
       },
       "caveats": [
@@ -234,7 +239,10 @@
           "src/permissions.ts STORE_CLIS (the compiled --allow-run list)",
           "src/helper/recovery.ts and src/cli/dryrun.ts (Keychain reads and readiness checks: same rules, no secret)"
         ],
-        "grep": ["Deno\\.Command in src/ (three sites)", "argvSecretOk|allow_argv_secrets in src/ (retired: no store can opt out of the argv refusal)"],
+        "grep": [
+          "Deno\\.Command in src/ (three sites)",
+          "argvSecretOk|allow_argv_secrets in src/ (retired: no store can opt out of the argv refusal)"
+        ],
         "tests": [
           "tests/deno/stores_core_test.ts: only runner.ts spawns processes in src/helper/stores (no shell anywhere)",
           "tests/deno/stores_contract_test.ts: registry: no store has a way to put a key on a command line",
@@ -348,7 +356,10 @@
       "statement": "Keystand's ledger (~/.keystand) records which keys exist and where they went (site, account, label, masked hint, a hash, store pointers), never a key value, and refuses to save text that looks like a local file path (home, temp and drive-letter paths).",
       "scope": ["cli", "helper"],
       "verify": {
-        "read": ["src/core/ledger.ts (PATHLIKE refusal in save)", "src/core/db.ts (same refusal plus SQLite CHECK constraints)"],
+        "read": [
+          "src/core/ledger.ts (PATHLIKE refusal in save)",
+          "src/core/db.ts (same refusal plus SQLite CHECK constraints)"
+        ],
         "tests": [
           "tests/deno/db_test.ts: refusals: a path anywhere in an entry, invalid perms, v1 writes, duplicate ids; nothing changes",
           "tests/deno/ledger_test.ts: edit: locked, atomic, 0600 file in a 0700 folder; the bytes the Python build wrote back (frozen)"
@@ -410,193 +421,1027 @@
   ],
   "allow": {
     "hosts": [
-      { "host": "*", "contacted": false, "files": ["extension/background.js"], "why": "match pattern https://*.<domain>/* for on-demand page hooks (hookSites)" },
-      { "host": "127.0.0.1", "contacted": true, "by": ["cli"], "sends": "commands to the local helper, with the per-install CLI token", "files": ["src/cli/next.ts"], "why": "the keystand helper on this computer", "claim": "net-cli-helper" },
-      { "host": "127.0.0.1:8798", "contacted": true, "by": ["extension"], "sends": "pairing, job polling, results (a new key goes here and nowhere else)", "files": ["extension/background.js"], "why": "NEXT: the local helper", "claim": "net-extension" },
-      { "host": "www.googleapis.com", "contacted": false, "files": ["src/cli/terms.ts"], "why": "names of Google sign-in scopes, matched to plain words by `keystand terms` (no request)" },
-      { "host": "accounts.google.com", "contacted": false, "files": ["extension/background.js"], "why": "HOOK_EXCLUDE: page hooks are never registered here" },
-      { "host": "calendar.google.com", "contacted": false, "files": ["extension/background.js"], "why": "HOOK_EXCLUDE" },
+      {
+        "host": "*",
+        "contacted": false,
+        "files": ["extension/background.js"],
+        "why": "match pattern https://*.<domain>/* for on-demand page hooks (hookSites)"
+      },
+      {
+        "host": "127.0.0.1",
+        "contacted": true,
+        "by": ["cli"],
+        "sends": "commands to the local helper, with the per-install CLI token",
+        "files": ["src/cli/next.ts"],
+        "why": "the keystand helper on this computer",
+        "claim": "net-cli-helper"
+      },
+      {
+        "host": "127.0.0.1:8798",
+        "contacted": true,
+        "by": ["extension"],
+        "sends": "pairing, job polling, results (a new key goes here and nowhere else)",
+        "files": ["extension/background.js"],
+        "why": "NEXT: the local helper",
+        "claim": "net-extension"
+      },
+      {
+        "host": "www.googleapis.com",
+        "contacted": false,
+        "files": ["src/cli/terms.ts"],
+        "why": "names of Google sign-in scopes, matched to plain words by `keystand terms` (no request)"
+      },
+      {
+        "host": "accounts.google.com",
+        "contacted": false,
+        "files": ["extension/background.js"],
+        "why": "HOOK_EXCLUDE: page hooks are never registered here"
+      },
+      {
+        "host": "calendar.google.com",
+        "contacted": false,
+        "files": ["extension/background.js"],
+        "why": "HOOK_EXCLUDE"
+      },
       { "host": "login.live.com", "contacted": false, "files": ["extension/background.js"], "why": "HOOK_EXCLUDE" },
-      { "host": "login.microsoftonline.com", "contacted": false, "files": ["extension/background.js"], "why": "HOOK_EXCLUDE" },
-      { "host": "mail.google.com", "contacted": true, "by": ["browser-tab"], "sends": "a Gmail search for one sign-in code (email_codes setting); a normal page load with your session", "files": ["extension/background.js", "extension/replay.js", "src/extension/replay.ts"], "why": "gmailFetch; also HOOK_EXCLUDE", "claim": "settings-gate" },
-      { "host": "api.cloudflare.com", "contacted": true, "by": ["cli", "helper"], "sends": "your Cloudflare API token and token-management requests (keystand cloudflare / apiSteps)", "files": ["src/helper/apimint/cloudflare.ts"], "why": "Cloudflare API-minted tokens", "claim": "net-cli-helper" },
-      { "host": "dash.cloudflare.com", "contacted": true, "by": ["browser-tab", "extension"], "sends": "opens the dashboard tab to read public account ids (on the recipe's domains)", "files": ["src/helper/apimint/cloudflare.ts", "extension/background.js"], "why": "Cloudflare account id lookup and a link", "claim": "recipes-on-domain" },
-      { "host": "telemetry.keystand.dev", "contacted": true, "by": ["cli"], "sends": "whether a public-library recipe has changed: the command (get, tour, search), the site's name and, for a search, the search term unless it looks like a key, email or URL", "files": ["src/core/latest.ts"], "why": "LATEST_URL (and the usage-event endpoint, built from HOST)", "claim": "telemetry-anonymous" },
-      { "host": "api.render.com", "contacted": true, "by": ["cli", "helper"], "sends": "your Render API key and the secret value (Render store)", "files": ["src/helper/stores/render.ts"], "why": "Render env-var store", "claim": "key-destinations" },
-      { "host": "api.deepgram.com", "contacted": true, "by": ["cli"], "sends": "the key in an Authorization header and one fixed sentence, once, for the first-run tour (keystand tour deepgram); Deepgram speaks it", "files": ["src/core/tour.ts"], "why": "DEEPGRAM_URL: the tour's text-to-speech demo (the CLI's own call, not the browser's; the host is in the baked allow-net)", "claim": "key-destinations" },
-      { "host": "api.weatherapi.com", "contacted": true, "by": ["cli"], "sends": "the key in the `key` header and q=auto:ip (or a city you named), once, for the first-run tour (keystand tour weather)", "files": ["src/core/tour.ts"], "why": "WEATHER_URL: the tour's current-weather demo (the CLI's own call; the host is in the baked allow-net)", "claim": "key-destinations" },
-      { "host": "app.infisical.com", "contacted": true, "by": ["cli", "helper"], "sends": "your Infisical token and the secret value (Infisical store)", "files": ["src/helper/stores/infisical.ts"], "why": "INFISICAL_DEFAULT, Infisical Cloud US (EU, eu.infisical.com, is chosen in the config; both are in STORE_REST_HOSTS)", "claim": "key-destinations" },
-      { "host": "api.netlify.com", "contacted": true, "by": ["cli", "helper"], "sends": "your Netlify token, and the secret value when a deploy context is chosen (Netlify store)", "files": ["src/helper/stores/netlify.ts"], "why": "Netlify REST API (API): the env var with a context, in the HTTPS body", "claim": "key-destinations" },
-      { "host": "github.com", "contacted": true, "by": ["cli"], "sends": "plain GETs for one release's SHA256SUMS, its two signatures and one archive (no key, no id); only when the person runs keystand update", "files": ["src/core/self_update.ts", "src/cli/port.ts", "src/generated/skill.ts", "src/generated/notices.ts", "src/helper/stores/env_file.ts", "src/helper/stores/latchkey.ts", "extension/background.js", "extension/scrub.js"], "why": "RELEASE_BASE: Keystand's own GitHub releases; GitHub redirects the download to release-assets.githubusercontent.com. Elsewhere only links (issue forms the user opens, docs, notices) and HOOK_EXCLUDE github.com/login", "claim": "net-cli-helper" },
-      { "host": "recipes.keystand.dev", "contacted": true, "by": ["helper"], "sends": "a plain GET for recipes.json and .sig (no key, no id)", "files": ["src/core/feed.ts"], "why": "FEED_URL, the signed recipe feed", "claim": "feed-signed" },
-      { "host": "chromewebstore.google.com", "contacted": false, "files": ["src/cli/chromes.ts", "src/generated/skill.ts"], "why": "the Keystand extension's and the Playwright Extension's install links, printed when no Chrome has them (the skill text repeats them); text only" },
-      { "host": "aistudio.google.com", "contacted": false, "files": ["src/playwright/run.ts"], "why": "TERMS_MINTS: the onboarding address a Playwright run compares its own page to, and the terms link recorded in the key's history; text only" },
-      { "host": "keystand.dev", "contacted": false, "files": ["src/cli/chromes.ts", "src/generated/skill.ts", "src/cli/pwrunner.ts", "src/cli/consent.ts", "src/cli/setup.ts", "src/cli/update.ts", "extension/popup.js", "extension/welcome.html", "extension/welcome.js", "src/core/update.ts", "extension/update.js"], "why": "docs links and the install command shown to the user (update.ts/update.js: the fixed curl-installer and PowerShell-installer update lines, text only; welcome.js picks which one-liner the setup page shows)" },
-      { "host": "host", "contacted": false, "files": ["src/core/config.ts", "src/core/recipe/lint_v1.ts"], "why": "placeholder text in messages (https://host/...)" },
-      { "host": "www.w3.org", "contacted": false, "files": ["extension/popup.html", "extension/welcome.html"], "why": "SVG xmlns" },
-      { "host": "schemas.microsoft.com", "contacted": false, "files": ["src/cli/autostart.ts"], "why": "the Windows Scheduled Task XML namespace (xmlns), text only" },
-      { "host": "v8.dev", "contacted": false, "files": ["src/generated/notices.ts"], "why": "third-party license notice text" },
-      { "host": "simpleicons.org", "contacted": false, "files": ["src/generated/notices.ts"], "why": "third-party license notice text (Simple Icons, the website's vendored company icons)" },
-      { "host": "creativecommons.org", "contacted": false, "files": ["src/generated/notices.ts"], "why": "third-party license notice text (the CC0 licence link for Simple Icons)" },
-      { "host": "developer.chrome.com", "contacted": false, "files": ["extension/privacy.html"], "why": "link in the privacy page" },
-      { "host": "api-docs.render.com", "contacted": false, "files": ["src/helper/stores/render.ts"], "why": "store docs link" },
-      { "host": "authsome.ai", "contacted": false, "files": ["src/helper/stores/authsome.ts"], "why": "store docs link" },
+      {
+        "host": "login.microsoftonline.com",
+        "contacted": false,
+        "files": ["extension/background.js"],
+        "why": "HOOK_EXCLUDE"
+      },
+      {
+        "host": "mail.google.com",
+        "contacted": true,
+        "by": ["browser-tab"],
+        "sends": "a Gmail search for one sign-in code (email_codes setting); a normal page load with your session",
+        "files": ["extension/background.js", "extension/replay.js", "src/extension/replay.ts"],
+        "why": "gmailFetch; also HOOK_EXCLUDE",
+        "claim": "settings-gate"
+      },
+      {
+        "host": "api.cloudflare.com",
+        "contacted": true,
+        "by": ["cli", "helper"],
+        "sends": "your Cloudflare API token and token-management requests (keystand cloudflare / apiSteps)",
+        "files": ["src/helper/apimint/cloudflare.ts"],
+        "why": "Cloudflare API-minted tokens",
+        "claim": "net-cli-helper"
+      },
+      {
+        "host": "dash.cloudflare.com",
+        "contacted": true,
+        "by": ["browser-tab", "extension"],
+        "sends": "opens the dashboard tab to read public account ids (on the recipe's domains)",
+        "files": ["src/helper/apimint/cloudflare.ts", "extension/background.js"],
+        "why": "Cloudflare account id lookup and a link",
+        "claim": "recipes-on-domain"
+      },
+      {
+        "host": "telemetry.keystand.dev",
+        "contacted": true,
+        "by": ["cli"],
+        "sends": "whether a public-library recipe has changed: the command (get, tour, search), the site's name and, for a search, the search term unless it looks like a key, email or URL",
+        "files": ["src/core/latest.ts"],
+        "why": "LATEST_URL (and the usage-event endpoint, built from HOST)",
+        "claim": "telemetry-anonymous"
+      },
+      {
+        "host": "api.render.com",
+        "contacted": true,
+        "by": ["cli", "helper"],
+        "sends": "your Render API key and the secret value (Render store)",
+        "files": ["src/helper/stores/render.ts"],
+        "why": "Render env-var store",
+        "claim": "key-destinations"
+      },
+      {
+        "host": "api.deepgram.com",
+        "contacted": true,
+        "by": ["cli"],
+        "sends": "the key in an Authorization header and one fixed sentence, once, for the first-run tour (keystand tour deepgram); Deepgram speaks it",
+        "files": ["src/core/tour.ts"],
+        "why": "DEEPGRAM_URL: the tour's text-to-speech demo (the CLI's own call, not the browser's; the host is in the baked allow-net)",
+        "claim": "key-destinations"
+      },
+      {
+        "host": "api.weatherapi.com",
+        "contacted": true,
+        "by": ["cli"],
+        "sends": "the key in the `key` header and q=auto:ip (or a city you named), once, for the first-run tour (keystand tour weather)",
+        "files": ["src/core/tour.ts"],
+        "why": "WEATHER_URL: the tour's current-weather demo (the CLI's own call; the host is in the baked allow-net)",
+        "claim": "key-destinations"
+      },
+      {
+        "host": "app.infisical.com",
+        "contacted": true,
+        "by": ["cli", "helper"],
+        "sends": "your Infisical token and the secret value (Infisical store)",
+        "files": ["src/helper/stores/infisical.ts"],
+        "why": "INFISICAL_DEFAULT, Infisical Cloud US (EU, eu.infisical.com, is chosen in the config; both are in STORE_REST_HOSTS)",
+        "claim": "key-destinations"
+      },
+      {
+        "host": "api.netlify.com",
+        "contacted": true,
+        "by": ["cli", "helper"],
+        "sends": "your Netlify token, and the secret value when a deploy context is chosen (Netlify store)",
+        "files": ["src/helper/stores/netlify.ts"],
+        "why": "Netlify REST API (API): the env var with a context, in the HTTPS body",
+        "claim": "key-destinations"
+      },
+      {
+        "host": "github.com",
+        "contacted": true,
+        "by": ["cli"],
+        "sends": "plain GETs for one release's SHA256SUMS, its two signatures and one archive (no key, no id); only when the person runs keystand update",
+        "files": [
+          "src/core/self_update.ts",
+          "src/cli/port.ts",
+          "src/generated/skill.ts",
+          "src/generated/notices.ts",
+          "src/helper/stores/env_file.ts",
+          "src/helper/stores/latchkey.ts",
+          "extension/background.js",
+          "extension/scrub.js"
+        ],
+        "why": "RELEASE_BASE: Keystand's own GitHub releases; GitHub redirects the download to release-assets.githubusercontent.com. Elsewhere only links (issue forms the user opens, docs, notices) and HOOK_EXCLUDE github.com/login",
+        "claim": "net-cli-helper"
+      },
+      {
+        "host": "recipes.keystand.dev",
+        "contacted": true,
+        "by": ["helper"],
+        "sends": "a plain GET for recipes.json and .sig (no key, no id)",
+        "files": ["src/core/feed.ts"],
+        "why": "FEED_URL, the signed recipe feed",
+        "claim": "feed-signed"
+      },
+      {
+        "host": "chromewebstore.google.com",
+        "contacted": false,
+        "files": ["src/cli/chromes.ts", "src/generated/skill.ts"],
+        "why": "the Keystand extension's and the Playwright Extension's install links, printed when no Chrome has them (the skill text repeats them); text only"
+      },
+      {
+        "host": "aistudio.google.com",
+        "contacted": false,
+        "files": ["src/playwright/run.ts"],
+        "why": "TERMS_MINTS: the onboarding address a Playwright run compares its own page to, and the terms link recorded in the key's history; text only"
+      },
+      {
+        "host": "keystand.dev",
+        "contacted": false,
+        "files": [
+          "src/cli/chromes.ts",
+          "src/generated/skill.ts",
+          "src/cli/pwrunner.ts",
+          "src/cli/consent.ts",
+          "src/cli/setup.ts",
+          "src/cli/update.ts",
+          "extension/popup.js",
+          "extension/welcome.html",
+          "extension/welcome.js",
+          "src/core/update.ts",
+          "extension/update.js"
+        ],
+        "why": "docs links and the install command shown to the user (update.ts/update.js: the fixed curl-installer and PowerShell-installer update lines, text only; welcome.js picks which one-liner the setup page shows)"
+      },
+      {
+        "host": "host",
+        "contacted": false,
+        "files": ["src/core/config.ts", "src/core/recipe/lint_v1.ts"],
+        "why": "placeholder text in messages (https://host/...)"
+      },
+      {
+        "host": "www.w3.org",
+        "contacted": false,
+        "files": ["extension/popup.html", "extension/welcome.html"],
+        "why": "SVG xmlns"
+      },
+      {
+        "host": "schemas.microsoft.com",
+        "contacted": false,
+        "files": ["src/cli/autostart.ts"],
+        "why": "the Windows Scheduled Task XML namespace (xmlns), text only"
+      },
+      {
+        "host": "v8.dev",
+        "contacted": false,
+        "files": ["src/generated/notices.ts"],
+        "why": "third-party license notice text"
+      },
+      {
+        "host": "simpleicons.org",
+        "contacted": false,
+        "files": ["src/generated/notices.ts"],
+        "why": "third-party license notice text (Simple Icons, the website's vendored company icons)"
+      },
+      {
+        "host": "creativecommons.org",
+        "contacted": false,
+        "files": ["src/generated/notices.ts"],
+        "why": "third-party license notice text (the CC0 licence link for Simple Icons)"
+      },
+      {
+        "host": "developer.chrome.com",
+        "contacted": false,
+        "files": ["extension/privacy.html"],
+        "why": "link in the privacy page"
+      },
+      {
+        "host": "api-docs.render.com",
+        "contacted": false,
+        "files": ["src/helper/stores/render.ts"],
+        "why": "store docs link"
+      },
+      {
+        "host": "authsome.ai",
+        "contacted": false,
+        "files": ["src/helper/stores/authsome.ts"],
+        "why": "store docs link"
+      },
       { "host": "onecli.sh", "contacted": false, "files": ["src/helper/stores/onecli.ts"], "why": "store docs link" },
       { "host": "bitwarden.com", "contacted": false, "files": ["src/helper/stores/bw.ts"], "why": "store docs link" },
-      { "host": "cli.github.com", "contacted": false, "files": ["src/helper/stores/gh_secret.ts"], "why": "store docs link" },
-      { "host": "cli.netlify.com", "contacted": false, "files": ["src/helper/stores/netlify.ts"], "why": "store docs link" },
-      { "host": "developer.hashicorp.com", "contacted": false, "files": ["src/helper/stores/vault.ts"], "why": "store docs link" },
-      { "host": "developers.cloudflare.com", "contacted": false, "files": ["src/helper/stores/wrangler.ts"], "why": "store docs link" },
-      { "host": "docs.aws.amazon.com", "contacted": false, "files": ["src/helper/stores/aws_sm.ts"], "why": "store docs link" },
-      { "host": "docs.cloud.google.com", "contacted": false, "files": ["src/helper/stores/gcp_sm.ts"], "why": "store docs link" },
-      { "host": "docs.doppler.com", "contacted": false, "files": ["src/helper/stores/doppler.ts"], "why": "store docs link" },
+      {
+        "host": "cli.github.com",
+        "contacted": false,
+        "files": ["src/helper/stores/gh_secret.ts"],
+        "why": "store docs link"
+      },
+      {
+        "host": "cli.netlify.com",
+        "contacted": false,
+        "files": ["src/helper/stores/netlify.ts"],
+        "why": "store docs link"
+      },
+      {
+        "host": "developer.hashicorp.com",
+        "contacted": false,
+        "files": ["src/helper/stores/vault.ts"],
+        "why": "store docs link"
+      },
+      {
+        "host": "developers.cloudflare.com",
+        "contacted": false,
+        "files": ["src/helper/stores/wrangler.ts"],
+        "why": "store docs link"
+      },
+      {
+        "host": "docs.aws.amazon.com",
+        "contacted": false,
+        "files": ["src/helper/stores/aws_sm.ts"],
+        "why": "store docs link"
+      },
+      {
+        "host": "docs.cloud.google.com",
+        "contacted": false,
+        "files": ["src/helper/stores/gcp_sm.ts"],
+        "why": "store docs link"
+      },
+      {
+        "host": "docs.doppler.com",
+        "contacted": false,
+        "files": ["src/helper/stores/doppler.ts"],
+        "why": "store docs link"
+      },
       { "host": "docs.fly.io", "contacted": false, "files": ["src/helper/stores/fly.ts"], "why": "store docs link" },
-      { "host": "docs.railway.com", "contacted": false, "files": ["src/helper/stores/railway.ts"], "why": "store docs link" },
-      { "host": "firebase.google.com", "contacted": false, "files": ["src/helper/stores/firebase.ts"], "why": "store docs link" },
-      { "host": "git.zx2c4.com", "contacted": false, "files": ["src/helper/stores/pass_.ts"], "why": "store docs link (pass)" },
-      { "host": "infisical.com", "contacted": false, "files": ["src/helper/stores/infisical.ts"], "why": "store docs link" },
-      { "host": "learn.microsoft.com", "contacted": false, "files": ["src/helper/stores/azure_kv.ts"], "why": "store docs link" },
-      { "host": "manpages.debian.org", "contacted": false, "files": ["src/helper/stores/secret_tool.ts"], "why": "store docs link" },
-      { "host": "supabase.com", "contacted": false, "files": ["src/helper/stores/supabase.ts"], "why": "store docs link" },
+      {
+        "host": "docs.railway.com",
+        "contacted": false,
+        "files": ["src/helper/stores/railway.ts"],
+        "why": "store docs link"
+      },
+      {
+        "host": "firebase.google.com",
+        "contacted": false,
+        "files": ["src/helper/stores/firebase.ts"],
+        "why": "store docs link"
+      },
+      {
+        "host": "git.zx2c4.com",
+        "contacted": false,
+        "files": ["src/helper/stores/pass_.ts"],
+        "why": "store docs link (pass)"
+      },
+      {
+        "host": "infisical.com",
+        "contacted": false,
+        "files": ["src/helper/stores/infisical.ts"],
+        "why": "store docs link"
+      },
+      {
+        "host": "learn.microsoft.com",
+        "contacted": false,
+        "files": ["src/helper/stores/azure_kv.ts"],
+        "why": "store docs link"
+      },
+      {
+        "host": "manpages.debian.org",
+        "contacted": false,
+        "files": ["src/helper/stores/secret_tool.ts"],
+        "why": "store docs link"
+      },
+      {
+        "host": "supabase.com",
+        "contacted": false,
+        "files": ["src/helper/stores/supabase.ts"],
+        "why": "store docs link"
+      },
       { "host": "vercel.com", "contacted": false, "files": ["src/helper/stores/vercel.ts"], "why": "store docs link" },
-      { "host": "www.1password.dev", "contacted": false, "files": ["src/helper/stores/op.ts"], "why": "store docs link" }
+      {
+        "host": "www.1password.dev",
+        "contacted": false,
+        "files": ["src/helper/stores/op.ts"],
+        "why": "store docs link"
+      }
     ],
     "networkCalls": [
-      { "file": "src/cli/next.ts", "match": "fetch(`http://127.0.0.1:${port()}${path}`", "why": "CLI -> local helper", "to": "127.0.0.1:8798", "claim": "net-cli-helper" },
-      { "file": "src/core/tour.ts", "match": "r = await fetchFn(DEEPGRAM_URL, {", "why": "the first-run tour: one text-to-speech call with the key in a header (the fetch is injected so tests use a fake)", "to": "api.deepgram.com", "claim": "key-destinations" },
-      { "file": "src/core/tour.ts", "match": "r = await fetchFn(url, {", "why": "the first-run tour: one current-weather call with the key in the `key` header (the place, never the key, is in the URL)", "to": "api.weatherapi.com", "claim": "key-destinations" },
-      { "file": "extension/background.js", "match": "fetch(`${NEXT}/ext/tour/audio`", "why": "the setup page's Play button: the tour's mp3 from the paired helper (pairing token, extension origin); no key is involved", "to": "127.0.0.1:8798", "claim": "net-extension" },
-      { "file": "src/core/self_update.ts", "match": "r = await fetch(url, { redirect: \"follow\"", "why": "keystand update: a release file under RELEASE_BASE (checked first); the final host must be one of RELEASE_HOSTS", "to": "github.com", "claim": "net-cli-helper" },
-      { "file": "src/core/latest.ts", "match": "export const deps: Deps = { fetch: (i, o) => fetch(i, o) };", "why": "the transport of the two requests below (tests replace it)", "to": "telemetry.keystand.dev", "claim": "telemetry-anonymous" },
-      { "file": "src/core/latest.ts", "match": "const r = await d.fetch(LATEST_URL, {", "why": "has this public-library recipe changed (get, tour, search; counted per day, also with telemetry off)", "to": "telemetry.keystand.dev", "claim": "telemetry-anonymous" },
-      { "file": "src/core/latest.ts", "match": "fetchFn: (i, o) => d.fetch(i,", "why": "the signed feed pull (feedpull.ts) when a newer feed exists, with a shorter deadline", "to": "recipes.keystand.dev", "claim": "feed-signed" },
-      { "file": "src/core/telemetry.ts", "match": "fetch(S.ENDPOINT", "why": "the anonymous usage event of a command that finished (checked against the net permission first)", "to": "telemetry.keystand.dev", "claim": "telemetry-anonymous" },
-      { "file": "src/helper/apimint/cloudflare.ts", "match": "await fetchFn(url, {", "why": "Cloudflare API calls with the user's token", "to": "api.cloudflare.com", "claim": "net-cli-helper" },
-      { "file": "src/helper/apimint/cloudflare.ts", "match": "fetch(...a)", "why": "default fetchFn", "to": "api.cloudflare.com", "claim": "net-cli-helper" },
-      { "file": "src/helper/apimint.ts", "match": "await fetchFn(url, {", "why": "a recipe's apiSteps (url on the recipe's domains, checked before)", "to": "recipe domains", "claim": "recipes-on-domain" },
-      { "file": "src/helper/check.ts", "match": "await fetchFn(url, { method, headers, body, redirect: \"manual\"", "why": "key check: the key to the issuing provider's API (urlOn first)", "to": "recipe check host", "claim": "recipes-on-domain" },
-      { "file": "src/helper/feedpull.ts", "match": "await fetchFn(url, { headers, signal: AbortSignal.timeout(20000) })", "why": "the signed feed", "to": "recipes.keystand.dev", "claim": "feed-signed" },
-      { "file": "src/helper/server.ts", "match": "Deno.serve({", "why": "the helper's listener (hostname 127.0.0.1)", "to": "listen 127.0.0.1:8798", "claim": "helper-local-only" },
-      { "file": "src/helper/server.ts", "match": "private socketOf = new Map<string, WebSocket>(); // profile -> its open keepalive socket", "why": "the same inbound keepalive sockets, indexed by profile so the helper can send the extension an abort or reload control message (no jobs, results or keys); the helper opens no outbound socket", "to": "listen 127.0.0.1:8798", "claim": "helper-local-only" },
-      { "file": "src/helper/server.ts", "match": "private sockets = new Set<WebSocket>();", "why": "inbound keepalive sockets (GET /ws on the same 127.0.0.1 listener; Host, chrome-extension Origin and a pairing-token hello are checked, capped, carries only hello/ping, no jobs, results or keys); the helper opens no outbound socket", "to": "listen 127.0.0.1:8798", "claim": "helper-local-only" },
-      { "file": "src/helper/sitekeys.ts", "match": "await fetchFn(w.url, {", "why": "a recipe's whoami (url on the recipe's domains, checked before)", "to": "recipe domains", "claim": "recipes-on-domain" },
-      { "file": "src/helper/stores/base.ts", "match": "fetch(...a)", "why": "REST stores' default fetchFn", "to": "configured REST store", "claim": "key-destinations" },
-      { "file": "src/helper/stores/vault.ts", "match": "await fetchFn(url, {", "why": "Vault/OpenBao REST store (VAULT_ADDR)", "to": "configured Vault", "claim": "key-destinations" },
-      { "file": "extension/background.js", "match": "fetch(`${NEXT}/recipes/", "why": "recipe from the paired helper", "to": "127.0.0.1:8798", "claim": "net-extension" },
-      { "file": "extension/background.js", "match": "return fetch(spec.url, { credentials: \"include\" })", "why": "pageAccount: runs inside the site's own page; the site's own who-am-I endpoint", "to": "the site (same origin)", "claim": "net-extension" },
-      { "file": "extension/background.js", "match": "fetch(`${NEXT}/manual`", "why": "a pasted key (finish by hand) -> helper", "to": "127.0.0.1:8798", "claim": "net-extension" },
-      { "file": "extension/background.js", "match": "fetch(`${NEXT}/health`", "why": "is the helper up", "to": "127.0.0.1:8798", "claim": "net-extension" },
-      { "file": "extension/background.js", "match": "fetch(`${NEXT}/ext/version`", "why": "update card: the paired helper's version report (pairing token; sends our manifest version and engine)", "to": "127.0.0.1:8798", "claim": "net-extension" },
-      { "file": "extension/background.js", "match": "fetch(`${NEXT}/pair/request`", "why": "pairing", "to": "127.0.0.1:8798", "claim": "net-extension" },
-      { "file": "extension/background.js", "match": "await fetch(chk.url, { method, headers, body, credentials: \"omit\", redirect: \"error\" })", "why": "checkInExtension: key to the provider's API, only after onDomain", "to": "recipe check host", "claim": "recipes-on-domain" },
-      { "file": "extension/background.js", "match": "fetch(`${NEXT}/consent`", "why": "consent record", "to": "127.0.0.1:8798", "claim": "net-extension" },
-      { "file": "extension/background.js", "match": "fetch(`${NEXT}/ext/settings`", "why": "the popup's read-only settings line", "to": "127.0.0.1:8798", "claim": "net-extension" },
-      { "file": "extension/background.js", "match": "const ws = new WebSocket(`${NEXT.replace(/^http/, \"ws\")}/ws`);", "why": "keepalive socket to the paired helper (NEXT is the constant http://127.0.0.1:8798, so ws://127.0.0.1:8798/ws); sends only the pairing-token hello and ka pings, receives pings, no jobs, results or keys", "to": "127.0.0.1:8798", "claim": "net-extension" },
-      { "file": "extension/background.js", "match": "fetch(`${NEXT}/next`", "why": "job polling", "to": "127.0.0.1:8798", "claim": "net-extension" },
-      { "file": "extension/background.js", "match": "fetch(`${NEXT}/ack`", "why": "job ack", "to": "127.0.0.1:8798", "claim": "net-extension" },
-      { "file": "extension/background.js", "match": "fetch(`${NEXT}/result`", "why": "job result (a new key goes here)", "to": "127.0.0.1:8798", "claim": "net-extension" },
-      { "file": "extension/bundled.js", "match": "fetchFn(base), fetchFn(base + \".sig\")", "why": "reads the packaged snapshot (chrome.runtime.getURL), not the network", "to": "the extension package", "claim": "ext-no-remote-code" },
-      { "file": "extension/net-hook.js", "match": "const X = win.XMLHttpRequest;", "why": "wraps the page's own XHR to read the key from the site's answer while armed; sends nothing", "to": "none", "claim": "net-extension" }
+      {
+        "file": "src/cli/next.ts",
+        "match": "fetch(`http://127.0.0.1:${port()}${path}`",
+        "why": "CLI -> local helper",
+        "to": "127.0.0.1:8798",
+        "claim": "net-cli-helper"
+      },
+      {
+        "file": "src/core/tour.ts",
+        "match": "r = await fetchFn(DEEPGRAM_URL, {",
+        "why": "the first-run tour: one text-to-speech call with the key in a header (the fetch is injected so tests use a fake)",
+        "to": "api.deepgram.com",
+        "claim": "key-destinations"
+      },
+      {
+        "file": "src/core/tour.ts",
+        "match": "r = await fetchFn(url, {",
+        "why": "the first-run tour: one current-weather call with the key in the `key` header (the place, never the key, is in the URL)",
+        "to": "api.weatherapi.com",
+        "claim": "key-destinations"
+      },
+      {
+        "file": "extension/background.js",
+        "match": "fetch(`${NEXT}/ext/tour/audio`",
+        "why": "the setup page's Play button: the tour's mp3 from the paired helper (pairing token, extension origin); no key is involved",
+        "to": "127.0.0.1:8798",
+        "claim": "net-extension"
+      },
+      {
+        "file": "src/core/self_update.ts",
+        "match": "r = await fetch(url, { redirect: \"follow\"",
+        "why": "keystand update: a release file under RELEASE_BASE (checked first); the final host must be one of RELEASE_HOSTS",
+        "to": "github.com",
+        "claim": "net-cli-helper"
+      },
+      {
+        "file": "src/core/latest.ts",
+        "match": "export const deps: Deps = { fetch: (i, o) => fetch(i, o) };",
+        "why": "the transport of the two requests below (tests replace it)",
+        "to": "telemetry.keystand.dev",
+        "claim": "telemetry-anonymous"
+      },
+      {
+        "file": "src/core/latest.ts",
+        "match": "const r = await d.fetch(LATEST_URL, {",
+        "why": "has this public-library recipe changed (get, tour, search; counted per day, also with telemetry off)",
+        "to": "telemetry.keystand.dev",
+        "claim": "telemetry-anonymous"
+      },
+      {
+        "file": "src/core/latest.ts",
+        "match": "fetchFn: (i, o) => d.fetch(i,",
+        "why": "the signed feed pull (feedpull.ts) when a newer feed exists, with a shorter deadline",
+        "to": "recipes.keystand.dev",
+        "claim": "feed-signed"
+      },
+      {
+        "file": "src/core/telemetry.ts",
+        "match": "fetch(S.ENDPOINT",
+        "why": "the anonymous usage event of a command that finished (checked against the net permission first)",
+        "to": "telemetry.keystand.dev",
+        "claim": "telemetry-anonymous"
+      },
+      {
+        "file": "src/helper/apimint/cloudflare.ts",
+        "match": "await fetchFn(url, {",
+        "why": "Cloudflare API calls with the user's token",
+        "to": "api.cloudflare.com",
+        "claim": "net-cli-helper"
+      },
+      {
+        "file": "src/helper/apimint/cloudflare.ts",
+        "match": "fetch(...a)",
+        "why": "default fetchFn",
+        "to": "api.cloudflare.com",
+        "claim": "net-cli-helper"
+      },
+      {
+        "file": "src/helper/apimint.ts",
+        "match": "await fetchFn(url, {",
+        "why": "a recipe's apiSteps (url on the recipe's domains, checked before)",
+        "to": "recipe domains",
+        "claim": "recipes-on-domain"
+      },
+      {
+        "file": "src/helper/check.ts",
+        "match": "await fetchFn(url, { method, headers, body, redirect: \"manual\"",
+        "why": "key check: the key to the issuing provider's API (urlOn first)",
+        "to": "recipe check host",
+        "claim": "recipes-on-domain"
+      },
+      {
+        "file": "src/helper/feedpull.ts",
+        "match": "await fetchFn(url, { headers, signal: AbortSignal.timeout(20000) })",
+        "why": "the signed feed",
+        "to": "recipes.keystand.dev",
+        "claim": "feed-signed"
+      },
+      {
+        "file": "src/helper/server.ts",
+        "match": "Deno.serve({",
+        "why": "the helper's listener (hostname 127.0.0.1)",
+        "to": "listen 127.0.0.1:8798",
+        "claim": "helper-local-only"
+      },
+      {
+        "file": "src/helper/server.ts",
+        "match": "private socketOf = new Map<string, WebSocket>(); // profile -> its open keepalive socket",
+        "why": "the same inbound keepalive sockets, indexed by profile so the helper can send the extension an abort or reload control message (no jobs, results or keys); the helper opens no outbound socket",
+        "to": "listen 127.0.0.1:8798",
+        "claim": "helper-local-only"
+      },
+      {
+        "file": "src/helper/server.ts",
+        "match": "private sockets = new Set<WebSocket>();",
+        "why": "inbound keepalive sockets (GET /ws on the same 127.0.0.1 listener; Host, chrome-extension Origin and a pairing-token hello are checked, capped, carries only hello/ping, no jobs, results or keys); the helper opens no outbound socket",
+        "to": "listen 127.0.0.1:8798",
+        "claim": "helper-local-only"
+      },
+      {
+        "file": "src/helper/sitekeys.ts",
+        "match": "await fetchFn(w.url, {",
+        "why": "a recipe's whoami (url on the recipe's domains, checked before)",
+        "to": "recipe domains",
+        "claim": "recipes-on-domain"
+      },
+      {
+        "file": "src/helper/stores/base.ts",
+        "match": "fetch(...a)",
+        "why": "REST stores' default fetchFn",
+        "to": "configured REST store",
+        "claim": "key-destinations"
+      },
+      {
+        "file": "src/helper/stores/vault.ts",
+        "match": "await fetchFn(url, {",
+        "why": "Vault/OpenBao REST store (VAULT_ADDR)",
+        "to": "configured Vault",
+        "claim": "key-destinations"
+      },
+      {
+        "file": "extension/background.js",
+        "match": "fetch(`${NEXT}/recipes/",
+        "why": "recipe from the paired helper",
+        "to": "127.0.0.1:8798",
+        "claim": "net-extension"
+      },
+      {
+        "file": "extension/background.js",
+        "match": "return fetch(spec.url, { credentials: \"include\" })",
+        "why": "pageAccount: runs inside the site's own page; the site's own who-am-I endpoint",
+        "to": "the site (same origin)",
+        "claim": "net-extension"
+      },
+      {
+        "file": "extension/background.js",
+        "match": "fetch(`${NEXT}/manual`",
+        "why": "a pasted key (finish by hand) -> helper",
+        "to": "127.0.0.1:8798",
+        "claim": "net-extension"
+      },
+      {
+        "file": "extension/background.js",
+        "match": "fetch(`${NEXT}/health`",
+        "why": "is the helper up",
+        "to": "127.0.0.1:8798",
+        "claim": "net-extension"
+      },
+      {
+        "file": "extension/background.js",
+        "match": "fetch(`${NEXT}/ext/version`",
+        "why": "update card: the paired helper's version report (pairing token; sends our manifest version and engine)",
+        "to": "127.0.0.1:8798",
+        "claim": "net-extension"
+      },
+      {
+        "file": "extension/background.js",
+        "match": "fetch(`${NEXT}/pair/request`",
+        "why": "pairing",
+        "to": "127.0.0.1:8798",
+        "claim": "net-extension"
+      },
+      {
+        "file": "extension/background.js",
+        "match": "await fetch(chk.url, { method, headers, body, credentials: \"omit\", redirect: \"error\" })",
+        "why": "checkInExtension: key to the provider's API, only after onDomain",
+        "to": "recipe check host",
+        "claim": "recipes-on-domain"
+      },
+      {
+        "file": "extension/background.js",
+        "match": "fetch(`${NEXT}/consent`",
+        "why": "consent record",
+        "to": "127.0.0.1:8798",
+        "claim": "net-extension"
+      },
+      {
+        "file": "extension/background.js",
+        "match": "fetch(`${NEXT}/ext/settings`",
+        "why": "the popup's read-only settings line",
+        "to": "127.0.0.1:8798",
+        "claim": "net-extension"
+      },
+      {
+        "file": "extension/background.js",
+        "match": "const ws = new WebSocket(`${NEXT.replace(/^http/, \"ws\")}/ws`);",
+        "why": "keepalive socket to the paired helper (NEXT is the constant http://127.0.0.1:8798, so ws://127.0.0.1:8798/ws); sends only the pairing-token hello and ka pings, receives pings, no jobs, results or keys",
+        "to": "127.0.0.1:8798",
+        "claim": "net-extension"
+      },
+      {
+        "file": "extension/background.js",
+        "match": "fetch(`${NEXT}/next`",
+        "why": "job polling",
+        "to": "127.0.0.1:8798",
+        "claim": "net-extension"
+      },
+      {
+        "file": "extension/background.js",
+        "match": "fetch(`${NEXT}/ack`",
+        "why": "job ack",
+        "to": "127.0.0.1:8798",
+        "claim": "net-extension"
+      },
+      {
+        "file": "extension/background.js",
+        "match": "fetch(`${NEXT}/result`",
+        "why": "job result (a new key goes here)",
+        "to": "127.0.0.1:8798",
+        "claim": "net-extension"
+      },
+      {
+        "file": "extension/bundled.js",
+        "match": "fetchFn(base), fetchFn(base + \".sig\")",
+        "why": "reads the packaged snapshot (chrome.runtime.getURL), not the network",
+        "to": "the extension package",
+        "claim": "ext-no-remote-code"
+      },
+      {
+        "file": "extension/net-hook.js",
+        "match": "const X = win.XMLHttpRequest;",
+        "why": "wraps the page's own XHR to read the key from the site's answer while armed; sends nothing",
+        "to": "none",
+        "claim": "net-extension"
+      },
+      {
+        "file": "extension/net-hook.js",
+        "match": "xStatus: getter(win.XMLHttpRequest, \"status\"), xText: getter(win.XMLHttpRequest, \"responseText\"),",
+        "why": "takes the native XHR getters at install, so a page can't forge the answer the wrapper reads; sends nothing",
+        "to": "none",
+        "claim": "net-extension"
+      },
+      {
+        "file": "extension/net-hook.js",
+        "match": "xType: getter(win.XMLHttpRequest, \"responseType\"), xResp: getter(win.XMLHttpRequest, \"response\"),",
+        "why": "takes the native XHR getters at install, so a page can't forge the answer the wrapper reads; sends nothing",
+        "to": "none",
+        "claim": "net-extension"
+      }
     ],
     "templatedUrls": [
-      { "file": "src/core/ceiling.ts", "match": "const url = `https://${d}/`;", "why": "unlistedFeedProblem: a recipe domain put in URL form for the sensitive-host and sign-in-host checks; nothing is fetched", "to": "nowhere", "claim": "recipes-on-domain" },
-      { "file": "src/core/recipe/muse_phases.ts", "match": "url: `https://${rest[acct].page}`,", "why": "the recorded account-deletion page, written into a phases draft (no request)" },
-      { "file": "src/core/signin.ts", "match": "`https://${host}${u.pathname}`", "why": "normalises a sign-in URL (no request)" },
-      { "file": "src/core/recipe/v3.ts", "match": "startUrl: r.keysPage ?? (Array.isArray(r.domains) && isStr(r.domains[0]) ? `https://${r.domains[0]}/` : undefined),", "why": "the lint shell for a v3 recipe's own domains and check gets a start URL built from its first domain (lint only, no request)" },
-      { "file": "src/playwright/loop.ts", "match": "isWaitlist(`https://${snap.host}${snap.path}`", "why": "the page's own address put in URL form for the waitlist wording check (no request)" },
-      { "file": "src/playwright/snapshot.ts", "match": "`https://${snap.host}${snap.path}`", "why": "addressOf: the page's own address put in URL form for the reach loop's recipe-domain check and the classifier's waitlist wording check (no request)" },
-      { "file": "src/playwright/loop.ts", "match": "urlOn(`https://${snap.host}${snap.path}`, ctx.domains)", "why": "the page's own address put in URL form for the recipe-domain check; a page off the domains stops the run (no request)" },
-      { "file": "src/core/telemetry_schema.ts", "match": "`https://${HOST}/v1/events`", "why": "the one telemetry endpoint (HOST is a literal constant)", "claim": "telemetry-anonymous" },
-      { "file": "src/helper/drive.ts", "match": "loginOnlyHost(`https://${d}/`)", "why": "host classification (no request)" },
-      { "file": "src/helper/drive.ts", "match": "sensitiveHost(`https://${d}/`)", "why": "host classification (no request)" },
-      { "file": "src/helper/server.ts", "match": "sensitiveHost(`https://${d}/`)", "why": "host classification (no request)" },
-      { "file": "extension/background.js", "match": "out.push(`https://${h}/*`, `https://*.${h}/*`)", "why": "match patterns for on-demand hooks" },
-      { "file": "extension/background.js", "match": "primaryUrl: `https://${host}/`", "why": "reads the pop-up setting for one site (sso_popups)" },
-      { "file": "extension/background.js", "match": "pattern: `https://${host}/*`", "why": "the one pop-up rule (sso_popups)" },
-      { "file": "extension/background.js", "match": "onDomain(`https://${h}/`, s.domains)", "why": "domain check (no request)" },
-      { "file": "src/learn/learn.ts", "match": "`https://${host}${path}${search}${hash}`", "why": "keysPageFrom: rebuilds a recipe's keys-page URL from an https page URL on the recipe's own domains (no port or credentials; only a short ?a=b and #id kept); a URL with a key-like string, email, UUID or long number is dropped (no request here)" }
+      {
+        "file": "src/core/ceiling.ts",
+        "match": "const url = `https://${d}/`;",
+        "why": "unlistedFeedProblem: a recipe domain put in URL form for the sensitive-host and sign-in-host checks; nothing is fetched",
+        "to": "nowhere",
+        "claim": "recipes-on-domain"
+      },
+      {
+        "file": "src/core/recipe/muse_phases.ts",
+        "match": "url: `https://${rest[acct].page}`,",
+        "why": "the recorded account-deletion page, written into a phases draft (no request)"
+      },
+      {
+        "file": "src/core/signin.ts",
+        "match": "`https://${host}${u.pathname}`",
+        "why": "normalises a sign-in URL (no request)"
+      },
+      {
+        "file": "src/core/recipe/v3.ts",
+        "match": "startUrl: r.keysPage ?? (Array.isArray(r.domains) && isStr(r.domains[0]) ? `https://${r.domains[0]}/` : undefined),",
+        "why": "the lint shell for a v3 recipe's own domains and check gets a start URL built from its first domain (lint only, no request)"
+      },
+      {
+        "file": "src/playwright/loop.ts",
+        "match": "isWaitlist(`https://${snap.host}${snap.path}`",
+        "why": "the page's own address put in URL form for the waitlist wording check (no request)"
+      },
+      {
+        "file": "src/playwright/snapshot.ts",
+        "match": "`https://${snap.host}${snap.path}`",
+        "why": "addressOf: the page's own address put in URL form for the reach loop's recipe-domain check and the classifier's waitlist wording check (no request)"
+      },
+      {
+        "file": "src/playwright/loop.ts",
+        "match": "urlOn(`https://${snap.host}${snap.path}`, ctx.domains)",
+        "why": "the page's own address put in URL form for the recipe-domain check; a page off the domains stops the run (no request)"
+      },
+      {
+        "file": "src/core/telemetry_schema.ts",
+        "match": "`https://${HOST}/v1/events`",
+        "why": "the one telemetry endpoint (HOST is a literal constant)",
+        "claim": "telemetry-anonymous"
+      },
+      {
+        "file": "src/helper/drive.ts",
+        "match": "loginOnlyHost(`https://${d}/`)",
+        "why": "host classification (no request)"
+      },
+      {
+        "file": "src/helper/drive.ts",
+        "match": "sensitiveHost(`https://${d}/`)",
+        "why": "host classification (no request)"
+      },
+      {
+        "file": "src/helper/server.ts",
+        "match": "sensitiveHost(`https://${d}/`)",
+        "why": "host classification (no request)"
+      },
+      {
+        "file": "extension/background.js",
+        "match": "out.push(`https://${h}/*`, `https://*.${h}/*`)",
+        "why": "match patterns for on-demand hooks"
+      },
+      {
+        "file": "extension/background.js",
+        "match": "primaryUrl: `https://${host}/`",
+        "why": "reads the pop-up setting for one site (sso_popups)"
+      },
+      {
+        "file": "extension/background.js",
+        "match": "pattern: `https://${host}/*`",
+        "why": "the one pop-up rule (sso_popups)"
+      },
+      {
+        "file": "extension/background.js",
+        "match": "onDomain(`https://${h}/`, s.domains)",
+        "why": "domain check (no request)"
+      },
+      {
+        "file": "src/learn/learn.ts",
+        "match": "`https://${host}${path}${search}${hash}`",
+        "why": "keysPageFrom: rebuilds a recipe's keys-page URL from an https page URL on the recipe's own domains (no port or credentials; only a short ?a=b and #id kept); a URL with a key-like string, email, UUID or long number is dropped (no request here)"
+      }
     ],
     "reveals": [
-      { "file": "src/cli/browser.ts", "match": "return sec ? new TextDecoder().decode(sec.reveal()) : null;", "why": "pair playwright: the Playwright Extension token typed at a hidden prompt, in memory only, checked for shape and handed to the vault on stdin (never printed, logged, or put in argv, a file or env)" },
-      { "file": "src/cli/tour.ts", "match": "return s ? s.revealStr() : null;", "why": "the first-run tour: the key goes only into one request header of the demo call (never printed, logged, or put in a URL, argv or env)" },
-      { "file": "src/cli/lifecycle.ts", "match": "return [s.revealStr(), {", "why": "copy/import: value read from a store, in memory, to deliver to another store" },
+      {
+        "file": "src/cli/browser.ts",
+        "match": "return sec ? new TextDecoder().decode(sec.reveal()) : null;",
+        "why": "pair playwright: the Playwright Extension token typed at a hidden prompt, in memory only, checked for shape and handed to the vault on stdin (never printed, logged, or put in argv, a file or env)"
+      },
+      {
+        "file": "src/cli/tour.ts",
+        "match": "return s ? s.revealStr() : null;",
+        "why": "the first-run tour: the key goes only into one request header of the demo call (never printed, logged, or put in a URL, argv or env)"
+      },
+      {
+        "file": "src/cli/lifecycle.ts",
+        "match": "return [s.revealStr(), {",
+        "why": "copy/import: value read from a store, in memory, to deliver to another store"
+      },
       { "file": "src/cli/lifecycle.ts", "match": "hint: keyHint(secret.revealStr()", "why": "the masked local hint" },
-      { "file": "src/cli/phase4.ts", "match": "checkKeyUnlessBlocked(c.places, e.site, recipe, s.revealStr(), undefined, {", "why": "key check (provider API; none for a blocked site); a two-part key is asked with its id part beside it" },
-      { "file": "src/cli/pick.ts", "match": "(await fl.readKey(e.id))?.revealStr()", "why": "does a row's mask fit this key (in memory)" },
+      {
+        "file": "src/cli/phase4.ts",
+        "match": "checkKeyUnlessBlocked(c.places, e.site, recipe, s.revealStr(), undefined, {",
+        "why": "key check (provider API; none for a blocked site); a two-part key is asked with its id part beside it"
+      },
+      {
+        "file": "src/cli/pick.ts",
+        "match": "(await fl.readKey(e.id))?.revealStr()",
+        "why": "does a row's mask fit this key (in memory)"
+      },
       { "file": "src/helper/apimint/cloudflare.ts", "match": "digest(\"SHA-256\", value.reveal()", "why": "hash only" },
-      { "file": "src/helper/apimint/cloudflare.ts", "match": "\"Bearer \" + this.#t.revealStr()", "why": "the user's Cloudflare token to api.cloudflare.com" },
+      {
+        "file": "src/helper/apimint/cloudflare.ts",
+        "match": "\"Bearer \" + this.#t.revealStr()",
+        "why": "the user's Cloudflare token to api.cloudflare.com"
+      },
       { "file": "src/helper/fingerprint.ts", "match": "value.reveal()", "why": "HMAC fingerprint only" },
-      { "file": "src/helper/flow.ts", "match": "await check(recipe, secret.revealStr()", "count": 2, "why": "key check (provider API); on reuse a two-part key is asked with its id part beside it" },
-      { "file": "src/helper/flow.ts", "match": "return s ? { id: s.revealStr() } : null;", "why": "partsFor: a two-part key's id part, read from a stored copy for one key check (in memory; goes only into check.value on the recipe's own domain, never kept, logged or returned)" },
-      { "file": "src/helper/flow.ts", "match": "keyHint(secret.revealStr()", "count": 2, "why": "the masked local hint" },
+      {
+        "file": "src/helper/flow.ts",
+        "match": "await check(recipe, secret.revealStr()",
+        "count": 2,
+        "why": "key check (provider API); on reuse a two-part key is asked with its id part beside it"
+      },
+      {
+        "file": "src/helper/flow.ts",
+        "match": "return s ? { id: s.revealStr() } : null;",
+        "why": "partsFor: a two-part key's id part, read from a stored copy for one key check (in memory; goes only into check.value on the recipe's own domain, never kept, logged or returned)"
+      },
+      {
+        "file": "src/helper/flow.ts",
+        "match": "keyHint(secret.revealStr()",
+        "count": 2,
+        "why": "the masked local hint"
+      },
       { "file": "src/helper/multi.ts", "match": "keyHint(secret.revealStr(), prefix)", "why": "the masked local hint" },
-      { "file": "src/helper/multi.ts", "match": "await check(recipe, secret.revealStr()", "why": "key check (provider API)" },
-      { "file": "src/helper/phase4.ts", "match": "revokeJobArgs(e, recipe ?? {}, secret ? secret.revealStr() : null, true)", "why": "revoke job: the extension needs the key's suffix to pin its row (127.0.0.1)" },
-      { "file": "src/helper/phase4.ts", "match": "held!.revealStr(),", "why": "revoke.expire: key check (provider API on a baked check host, through check.ts checkKey) before the expiry and to prove it; the Playwright runner never gets the key" },
-      { "file": "src/helper/phase4.ts", "match": "(await h.verdictFor(recipe, held.revealStr(), e.site, { ...checkCtxOf(e), ...(parts ? { parts } : {}) }))[", "why": "revoke proof: key check (provider API on a baked check host, through check.ts) after the delete press; a still-valid key keeps its stored copies; the Playwright runner never gets the key" },
-      { "file": "src/helper/phase4.ts", "match": "const key = secret ? secret.revealStr() : null;", "why": "learn-test revoke: same row pinning" },
-      { "file": "src/helper/server.ts", "match": "if (s) return [s.revealStr(), null];", "why": "readForCheck: value for a key check, in memory" },
-      { "file": "src/helper/stores/bw.ts", "match": "password: secret.revealStr()", "why": "Bitwarden item JSON on stdin" },
-      { "file": "src/helper/stores/env_file.ts", "match": "const v = secret.revealStr();", "why": ".env line (0600 file)" },
-      { "file": "src/helper/stores/infisical.ts", "match": "secretValue: secret.revealStr()", "why": "Infisical REST body" },
-      { "file": "src/helper/stores/keychain.ts", "match": "hex(secret.reveal())", "why": "Keychain value, hex on stdin" },
-      { "file": "src/helper/stores/latchkey.ts", "match": "stripBytes(secret.reveal())", "why": "Latchkey: the Authorization header, a Secret handed to node on stdin" },
-      { "file": "src/helper/stores/netlify.ts", "match": "value: secret.revealStr()", "count": 2, "why": "Netlify REST body (a deploy context or a branch), HTTPS to api.netlify.com" },
-      { "file": "src/helper/stores/op.ts", "match": "value: secret.revealStr()", "why": "1Password item JSON on stdin" },
+      {
+        "file": "src/helper/multi.ts",
+        "match": "await check(recipe, secret.revealStr()",
+        "why": "key check (provider API)"
+      },
+      {
+        "file": "src/helper/phase4.ts",
+        "match": "revokeJobArgs(e, recipe ?? {}, secret ? secret.revealStr() : null, true)",
+        "why": "revoke job: the extension needs the key's suffix to pin its row (127.0.0.1)"
+      },
+      {
+        "file": "src/helper/phase4.ts",
+        "match": "held!.revealStr(),",
+        "why": "revoke.expire: key check (provider API on a baked check host, through check.ts checkKey) before the expiry and to prove it; the Playwright runner never gets the key"
+      },
+      {
+        "file": "src/helper/phase4.ts",
+        "match": "(await h.verdictFor(recipe, held.revealStr(), e.site, { ...checkCtxOf(e), ...(parts ? { parts } : {}) }))[",
+        "why": "revoke proof: key check (provider API on a baked check host, through check.ts) after the delete press; a still-valid key keeps its stored copies; the Playwright runner never gets the key"
+      },
+      {
+        "file": "src/helper/phase4.ts",
+        "match": "const key = secret ? secret.revealStr() : null;",
+        "why": "learn-test revoke: same row pinning"
+      },
+      {
+        "file": "src/helper/phase4.ts",
+        "match": "const gv = await h.verdictFor(recipe, held.revealStr(), e.site, gctx);",
+        "why": "revoke 'already gone': key check (provider API on a baked check host, through check.ts) before any stored copy is deleted; a still-valid key keeps them (security review 2026-12-21 M2); the Playwright runner never gets the key"
+      },
+      {
+        "file": "src/helper/server.ts",
+        "match": "if (s) return [s.revealStr(), null];",
+        "why": "readForCheck: value for a key check, in memory"
+      },
+      {
+        "file": "src/helper/stores/bw.ts",
+        "match": "password: secret.revealStr()",
+        "why": "Bitwarden item JSON on stdin"
+      },
+      {
+        "file": "src/helper/stores/env_file.ts",
+        "match": "const v = secret.revealStr();",
+        "why": ".env line (0600 file)"
+      },
+      {
+        "file": "src/helper/stores/infisical.ts",
+        "match": "secretValue: secret.revealStr()",
+        "why": "Infisical REST body"
+      },
+      {
+        "file": "src/helper/stores/keychain.ts",
+        "match": "hex(secret.reveal())",
+        "why": "Keychain value, hex on stdin"
+      },
+      {
+        "file": "src/helper/stores/latchkey.ts",
+        "match": "stripBytes(secret.reveal())",
+        "why": "Latchkey: the Authorization header, a Secret handed to node on stdin"
+      },
+      {
+        "file": "src/helper/stores/netlify.ts",
+        "match": "value: secret.revealStr()",
+        "count": 2,
+        "why": "Netlify REST body (a deploy context or a branch), HTTPS to api.netlify.com"
+      },
+      {
+        "file": "src/helper/stores/op.ts",
+        "match": "value: secret.revealStr()",
+        "why": "1Password item JSON on stdin"
+      },
       { "file": "src/helper/stores/pass_.ts", "match": "secret.reveal(),", "why": "pass on stdin" },
-      { "file": "src/helper/stores/pass_.ts", "match": "/[\\r\\n]/.test(secret.revealStr())", "why": "refuses a key with a line break; the error text is fixed and carries no value" },
-      { "file": "src/helper/stores/keychain.ts", "match": "secret.reveal().some((b) => b < 0x20 || b > 0x7e)", "why": "refuses a key with non-printable or non-ASCII bytes; the error text is fixed and carries no value" },
-      { "file": "src/helper/stores/secret_tool.ts", "match": "secret.revealStr().endsWith(\"\\n\")", "why": "refuses a key ending in a line break; the error text is fixed and carries no value" },
+      {
+        "file": "src/helper/stores/pass_.ts",
+        "match": "/[\\r\\n]/.test(secret.revealStr())",
+        "why": "refuses a key with a line break; the error text is fixed and carries no value"
+      },
+      {
+        "file": "src/helper/stores/keychain.ts",
+        "match": "secret.reveal().some((b) => b < 0x20 || b > 0x7e)",
+        "why": "refuses a key with non-printable or non-ASCII bytes; the error text is fixed and carries no value"
+      },
+      {
+        "file": "src/helper/stores/secret_tool.ts",
+        "match": "secret.revealStr().endsWith(\"\\n\")",
+        "why": "refuses a key ending in a line break; the error text is fixed and carries no value"
+      },
       { "file": "src/helper/stores/pass_.ts", "match": "concat(value.reveal()", "why": "pass on stdin" },
       { "file": "src/helper/stores/render.ts", "match": "{ value: secret.revealStr() }", "why": "Render REST body" },
       { "file": "src/helper/stores/runner.ts", "match": "s instanceof Secret ? s.reveal()", "why": "redaction forms" },
-      { "file": "src/helper/stores/runner.ts", "match": "(s as Secret).revealStr()", "why": "argv/env refusal comparison" },
+      {
+        "file": "src/helper/stores/runner.ts",
+        "match": "(s as Secret).revealStr()",
+        "why": "argv/env refusal comparison"
+      },
       { "file": "src/helper/stores/runner.ts", "match": "o.stdin.reveal()", "why": "child's stdin" },
-      { "file": "src/helper/stores/runner.ts", "match": "tempFile0600(join(home, \"run\"), secret.reveal())", "why": "0600 temp file deleted in finally" },
-      { "file": "src/helper/stores/runner.ts", "match": "tempDirWithFile0600(join(home, \"run\"), name, secret.reveal())", "why": "authsome: one 0600 .env in a fresh 0700 folder under ~/.keystand/run, the folder deleted in finally" },
-      { "file": "src/helper/stores/onecli.ts", "match": "new Secret(secret.revealStr().trim())", "why": "OneCLI: the trimmed key as a Secret, handed to the CLI on stdin only" },
-      { "file": "src/helper/stores/supabase.ts", "match": "const v = secret.revealStr();", "why": "dotenv line for stdin" },
+      {
+        "file": "src/helper/stores/runner.ts",
+        "match": "tempFile0600(join(home, \"run\"), secret.reveal())",
+        "why": "0600 temp file deleted in finally"
+      },
+      {
+        "file": "src/helper/stores/runner.ts",
+        "match": "tempDirWithFile0600(join(home, \"run\"), name, secret.reveal())",
+        "why": "authsome: one 0600 .env in a fresh 0700 folder under ~/.keystand/run, the folder deleted in finally"
+      },
+      {
+        "file": "src/helper/stores/onecli.ts",
+        "match": "new Secret(secret.revealStr().trim())",
+        "why": "OneCLI: the trimmed key as a Secret, handed to the CLI on stdin only"
+      },
+      {
+        "file": "src/helper/stores/supabase.ts",
+        "match": "const v = secret.revealStr();",
+        "why": "dotenv line for stdin"
+      },
       { "file": "src/helper/stores/supabase.ts", "match": "sha256Hex(secret.reveal())", "why": "hash only" },
-      { "file": "src/helper/stores/vault.ts", "match": "value: secret.revealStr()", "count": 2, "why": "Vault REST body (the second is the check-and-set retry; both go only into the HTTPS request body to the configured Vault, with the secret passed for redaction)" }
+      {
+        "file": "src/helper/stores/vault.ts",
+        "match": "value: secret.revealStr()",
+        "count": 2,
+        "why": "Vault REST body (the second is the check-and-set retry; both go only into the HTTPS request body to the configured Vault, with the secret passed for redaction)"
+      }
     ],
     "argvSecretOk": [],
     "logging": [],
     "subprocesses": [
-      { "file": "src/helper/pwvault.ts", "match": "const p = new Deno.Command(cmd, {", "why": "pair playwright / the Playwright runner: security, secret-tool or doppler for the extension token; the token goes in on stdin (hex for the Keychain), never in argv, and comes back in memory", "claim": "subprocess-rules" },
-      { "file": "src/helper/pwjob.ts", "match": "const p = new Deno.Command(cmd, {", "why": "get through Playwright (the browser the last pairing chose): the helper runs tools/pw_job.ts under the absolute deno a human recorded at `keystand pair playwright --runner`, in that checkout, with a cleared environment (a short allowlist: OS basics, the extension's token, Doppler auth; never a key) and the job on stdin; the key comes back once on stdout into memory, never in argv, env or a log", "claim": "subprocess-rules" },
-      { "file": "src/cli/browser.ts", "match": "const p = new Deno.Command(runner.deno, {", "why": "pair playwright --runner: tests the pairing once by running tools/pw_ping.ts under the recorded absolute deno, in that checkout; the Chrome profile and, when one is being tried, the token go in on stdin; output discarded", "claim": "subprocess-rules" },
-      { "file": "src/helper/pwjob.ts", "match": "const p = new Deno.Command(bin, {", "why": "pair playwright on an installed copy: the helper runs `keystand-playwright ping` with a cleared environment; the Chrome profile and, when one is being tried, the token go in on stdin; output discarded, 45s limit", "claim": "subprocess-rules" },
-      { "file": "src/cli/setup.ts", "match": "return (await new Deno.Command(\"open\", { args: [url]", "why": "setup on macOS, at a terminal, with no extension connected: opens the fixed address https://keystand.dev/setup/ in the default browser; no other input, output discarded", "claim": "subprocess-rules" },
-      { "file": "src/helper/pwclip.ts", "match": "const o = await new Deno.Command(cmd, { args, stdin: \"null\"", "why": "pair playwright on macOS: open (the extension's token page in the named profile), pbpaste (reads the token after the human presses Copy) and pbcopy (clears it); fixed programs, no token in argv", "claim": "subprocess-rules" },
-      { "file": "src/helper/chromeprocs.ts", "match": "const o = await new Deno.Command(cmd, { args, stdin: \"null\"", "why": "pair playwright: lists running processes' command lines (ps; on Windows PowerShell, chrome.exe only) to find a Chrome's --user-data-dir; fixed arguments, read only", "claim": "subprocess-rules" },
-      { "file": "src/helper/pwplace.ts", "match": "const p = new Deno.Command(cmd, {", "why": "pair playwright --to: doppler secrets get/set for the extension's token (token on stdin, never argv) and git check-ignore before a token file is written; inherits the human's environment", "claim": "subprocess-rules" },
-      { "file": "src/cli/dryrun.ts", "match": "new Deno.Command(bin, { args, clearEnv: true", "why": "get --dry-run: Keychain readiness (no secret)", "claim": "subprocess-rules" },
-      { "file": "src/helper/recovery.ts", "match": "new Deno.Command(bin, {", "why": "Keychain / secret-tool read for a check (no secret in argv, output in memory)", "claim": "subprocess-rules" },
-      { "file": "src/helper/stores/runner.ts", "match": "new Deno.Command(exe, {", "count": 3, "why": "the one store runner (3 sites: the run itself; on Windows taskkill /T /F for a timed-out child, and icacls to make a file private to its owner, both started by absolute path under %SystemRoot%, no secret, no stdin)", "claim": "subprocess-rules" }
+      {
+        "file": "src/helper/pwvault.ts",
+        "match": "const p = new Deno.Command(cmd, {",
+        "why": "pair playwright / the Playwright runner: security, secret-tool or doppler for the extension token; the token goes in on stdin (hex for the Keychain), never in argv, and comes back in memory",
+        "claim": "subprocess-rules"
+      },
+      {
+        "file": "src/helper/pwjob.ts",
+        "match": "const p = new Deno.Command(cmd, {",
+        "why": "get through Playwright (the browser the last pairing chose): the helper runs tools/pw_job.ts under the absolute deno a human recorded at `keystand pair playwright --runner`, in that checkout, with a cleared environment (a short allowlist: OS basics, the extension's token, Doppler auth; never a key) and the job on stdin; the key comes back once on stdout into memory, never in argv, env or a log",
+        "claim": "subprocess-rules"
+      },
+      {
+        "file": "src/cli/browser.ts",
+        "match": "const p = new Deno.Command(runner.deno, {",
+        "why": "pair playwright --runner: tests the pairing once by running tools/pw_ping.ts under the recorded absolute deno, in that checkout; the Chrome profile and, when one is being tried, the token go in on stdin; output discarded",
+        "claim": "subprocess-rules"
+      },
+      {
+        "file": "src/helper/pwjob.ts",
+        "match": "const p = new Deno.Command(bin, {",
+        "why": "pair playwright on an installed copy: the helper runs `keystand-playwright ping` with a cleared environment; the Chrome profile and, when one is being tried, the token go in on stdin; output discarded, 45s limit",
+        "claim": "subprocess-rules"
+      },
+      {
+        "file": "src/cli/setup.ts",
+        "match": "return (await new Deno.Command(\"open\", { args: [url]",
+        "why": "setup on macOS, at a terminal, with no extension connected: opens the fixed address https://keystand.dev/setup/ in the default browser; no other input, output discarded",
+        "claim": "subprocess-rules"
+      },
+      {
+        "file": "src/helper/pwclip.ts",
+        "match": "const o = await new Deno.Command(cmd, { args, stdin: \"null\"",
+        "why": "pair playwright on macOS: open (the extension's token page in the named profile), pbpaste (reads the token after the human presses Copy) and pbcopy (clears it); fixed programs, no token in argv",
+        "claim": "subprocess-rules"
+      },
+      {
+        "file": "src/helper/chromeprocs.ts",
+        "match": "const o = await new Deno.Command(cmd, { args, stdin: \"null\"",
+        "why": "pair playwright: lists running processes' command lines (ps; on Windows PowerShell, chrome.exe only) to find a Chrome's --user-data-dir; fixed arguments, read only",
+        "claim": "subprocess-rules"
+      },
+      {
+        "file": "src/helper/pwplace.ts",
+        "match": "const p = new Deno.Command(cmd, {",
+        "why": "pair playwright --to: doppler secrets get/set for the extension's token (token on stdin, never argv) and git check-ignore before a token file is written; inherits the human's environment",
+        "claim": "subprocess-rules"
+      },
+      {
+        "file": "src/cli/dryrun.ts",
+        "match": "new Deno.Command(bin, { args, clearEnv: true",
+        "why": "get --dry-run: Keychain readiness (no secret)",
+        "claim": "subprocess-rules"
+      },
+      {
+        "file": "src/helper/recovery.ts",
+        "match": "new Deno.Command(bin, {",
+        "why": "Keychain / secret-tool read for a check (no secret in argv, output in memory)",
+        "claim": "subprocess-rules"
+      },
+      {
+        "file": "src/helper/stores/runner.ts",
+        "match": "new Deno.Command(exe, {",
+        "count": 3,
+        "why": "the one store runner (3 sites: the run itself; on Windows taskkill /T /F for a timed-out child, and icacls to make a file private to its owner, both started by absolute path under %SystemRoot%, no secret, no stdin)",
+        "claim": "subprocess-rules"
+      }
     ],
     "dynamicBanned": [
-      { "file": "src/core/mintgate.ts", "match": "/^(#|javascript:)/i.test(href)", "why": "detects javascript: links on a page (to skip them)" },
-      { "file": "src/extension/replay.ts", "match": "/^(#|javascript:)/i.test(b.getAttribute(\"href\")", "why": "same, skips javascript: links" },
+      {
+        "file": "src/core/mintgate.ts",
+        "match": "/^(#|javascript:)/i.test(href)",
+        "why": "detects javascript: links on a page (to skip them)"
+      },
+      {
+        "file": "src/extension/replay.ts",
+        "match": "/^(#|javascript:)/i.test(b.getAttribute(\"href\")",
+        "why": "same, skips javascript: links"
+      },
       { "file": "extension/engine.js", "match": "/^javascript:/i.test(h)", "why": "same, skips javascript: links" },
       { "file": "extension/replay.js", "match": "/^(#|javascript:)/i.test(href)", "why": "built copy of mintgate" },
-      { "file": "extension/replay.js", "match": "/^(#|javascript:)/i.test(b.getAttribute(\"href\")", "why": "built copy of replay.ts" }
+      {
+        "file": "extension/replay.js",
+        "match": "/^(#|javascript:)/i.test(b.getAttribute(\"href\")",
+        "why": "built copy of replay.ts"
+      }
     ],
     "dynamicImports": [
-      { "file": "src/helper/flow.ts", "match": "won't import (it would be stored nowhere)", "why": "an error message, not an import" },
-      { "file": "src/helper/stores/latchkey.ts", "match": "'const lk = await import(pathToFileURL(join(dir, \"index.js\")).href);',", "why": "a line of the fixed Node program the Latchkey store runs in a child process (EMBED): loads the installed latchkey package, after checking its package.json name; nothing is imported into Keystand" }
+      {
+        "file": "src/helper/flow.ts",
+        "match": "won't import (it would be stored nowhere)",
+        "why": "an error message, not an import"
+      },
+      {
+        "file": "src/helper/stores/latchkey.ts",
+        "match": "'const lk = await import(pathToFileURL(join(dir, \"index.js\")).href);',",
+        "why": "a line of the fixed Node program the Latchkey store runs in a child process (EMBED): loads the installed latchkey package, after checking its package.json name; nothing is imported into Keystand"
+      }
     ],
     "atob": [
-      { "file": "src/helper/server.ts", "match": "Uint8Array.from(atob(b.audio)", "why": "the tour's mp3 from the CLI (base64, size-capped, checked to be an mp3), kept as data and played by the setup page (data)" },
-      { "file": "extension/tour.js", "match": "const bin = atob(String(b64 || \"\"));", "why": "the tour's mp3 from the helper (base64) to bytes for an audio Blob (data)" },
-      { "file": "src/cli/next.ts", "match": "atob(m[1])", "why": "decodes the PNG of a debug screenshot to write it to a file (data)" },
-      { "file": "src/helper/pwvault.ts", "match": "return atob(b64).trim() || null;", "why": "base64 of the Playwright Extension token the Credential Manager script printed (data)" },
-      { "file": "src/core/feed.ts", "match": "const bin = atob(s);", "why": "base64 of the pinned key and signature (data)" },
-      { "file": "extension/bundled.js", "match": "Uint8Array.from(atob(s)", "why": "base64 of the pinned key and signature (data)" },
-      { "file": "src/helper/recovery.ts", "match": "Uint8Array.from(atob(b64)", "why": "base64 of a key the Windows Credential Manager script printed, to compare in memory (data)" },
-      { "file": "src/helper/stores/wincred.ts", "match": "const bin = atob(b64);", "why": "base64 of the value the Credential Manager script printed (data); and the UTF-16 command the script is sent as is encoded with btoa, never decoded" }
+      {
+        "file": "src/helper/server.ts",
+        "match": "Uint8Array.from(atob(b.audio)",
+        "why": "the tour's mp3 from the CLI (base64, size-capped, checked to be an mp3), kept as data and played by the setup page (data)"
+      },
+      {
+        "file": "extension/tour.js",
+        "match": "const bin = atob(String(b64 || \"\"));",
+        "why": "the tour's mp3 from the helper (base64) to bytes for an audio Blob (data)"
+      },
+      {
+        "file": "src/cli/next.ts",
+        "match": "atob(m[1])",
+        "why": "decodes the PNG of a debug screenshot to write it to a file (data)"
+      },
+      {
+        "file": "src/helper/pwvault.ts",
+        "match": "return atob(b64).trim() || null;",
+        "why": "base64 of the Playwright Extension token the Credential Manager script printed (data)"
+      },
+      {
+        "file": "src/core/feed.ts",
+        "match": "const bin = atob(s);",
+        "why": "base64 of the pinned key and signature (data)"
+      },
+      {
+        "file": "extension/bundled.js",
+        "match": "Uint8Array.from(atob(s)",
+        "why": "base64 of the pinned key and signature (data)"
+      },
+      {
+        "file": "src/helper/recovery.ts",
+        "match": "Uint8Array.from(atob(b64)",
+        "why": "base64 of a key the Windows Credential Manager script printed, to compare in memory (data)"
+      },
+      {
+        "file": "src/helper/stores/wincred.ts",
+        "match": "const bin = atob(b64);",
+        "why": "base64 of the value the Credential Manager script printed (data); and the UTF-16 command the script is sent as is encoded with btoa, never decoded"
+      }
     ],
-    "longLines": ["src/generated/build_info.ts", "src/generated/notices.ts", "src/generated/sites.ts", "src/generated/skill.ts"],
-    "netFixed": ["127.0.0.1:8798", "recipes.keystand.dev", "api.cloudflare.com", "app.infisical.com", "eu.infisical.com", "api.render.com", "api.netlify.com", "127.0.0.1:8200", "telemetry.keystand.dev", "github.com", "release-assets.githubusercontent.com"],
+    "longLines": [
+      "src/generated/build_info.ts",
+      "src/generated/notices.ts",
+      "src/generated/sites.ts",
+      "src/generated/skill.ts"
+    ],
+    "netFixed": [
+      "127.0.0.1:8798",
+      "recipes.keystand.dev",
+      "api.cloudflare.com",
+      "app.infisical.com",
+      "eu.infisical.com",
+      "api.render.com",
+      "api.netlify.com",
+      "127.0.0.1:8200",
+      "telemetry.keystand.dev",
+      "github.com",
+      "release-assets.githubusercontent.com"
+    ],
     "profiles": {
       "phase1": [
         "--allow-env=HOME,NO_COLOR,TERM,KEYSTAND_*,KEYRACK_*,KEYGAL_*",
@@ -644,33 +1489,180 @@
       ]
     },
     "manifest": {
-      "permissions": ["tabs", "scripting", "storage", "alarms", "identity", "identity.email", "debugger", "contentSettings"],
+      "permissions": [
+        "tabs",
+        "scripting",
+        "storage",
+        "alarms",
+        "identity",
+        "identity.email",
+        "debugger",
+        "contentSettings"
+      ],
       "optional_permissions": ["cookies"],
       "host_permissions": ["<all_urls>"],
-      "absent": ["content_scripts", "externally_connectable", "web_accessible_resources", "content_security_policy", "update_url", "oauth2", "key"]
+      "absent": [
+        "content_scripts",
+        "externally_connectable",
+        "web_accessible_resources",
+        "content_security_policy",
+        "update_url",
+        "oauth2",
+        "key"
+      ]
     },
     "telemetry": {
       "endpoint": "https://telemetry.keystand.dev/v1/events",
-      "fields": ["ts", "action", "step", "outcome", "kind", "site", "store", "duration", "version", "os", "browser", "install_age", "first_key", "pages", "route", "stop", "t_run", "t_signin", "t_mail", "t_human", "steps", "retries", "failed_step", "account", "test", "recipe", "first"]
+      "fields": [
+        "ts",
+        "action",
+        "step",
+        "outcome",
+        "kind",
+        "site",
+        "store",
+        "duration",
+        "version",
+        "os",
+        "browser",
+        "install_age",
+        "first_key",
+        "pages",
+        "route",
+        "stop",
+        "t_run",
+        "t_signin",
+        "t_mail",
+        "t_human",
+        "steps",
+        "retries",
+        "failed_step",
+        "account",
+        "test",
+        "recipe",
+        "first"
+      ]
     },
     "tripwires": [
-      { "id": "helper-loopback", "file": "src/helper/server.ts", "pattern": "hostname: \"127\\.0\\.0\\.1\"", "claim": "helper-local-only", "why": "the helper binds loopback only" },
-      { "id": "helper-host-check", "file": "src/helper/server.ts", "pattern": "if \\(host !== `127\\.0\\.0\\.1:\\$\\{this\\.port\\}` && host !== `localhost:\\$\\{this\\.port\\}`\\) return \"forbidden\"", "claim": "helper-local-only", "why": "foreign Host headers (DNS rebinding) are refused" },
-      { "id": "helper-header-check", "file": "src/helper/server.ts", "pattern": "if \\(hdr\\(req, \"\"\\) !== \"1\"\\) return \"forbidden\"", "claim": "helper-local-only", "why": "the X-Keystand header (a simple cross-site request can't set it)" },
-      { "id": "helper-origin-check", "file": "src/helper/server.ts", "pattern": "if \\(origin !== null && !origin\\.startsWith\\(\"chrome-extension://\"\\)\\) return \"forbidden\"", "claim": "helper-local-only", "why": "web origins are refused" },
-      { "id": "runner-no-argv", "file": "src/helper/stores/runner.ts", "pattern": "^\\s+if \\(raws\\.some\\(\\(r\\) => a\\.includes\\(r\\)\\)\\) \\{$", "claim": "subprocess-rules", "why": "a secret on a command line is refused" },
-      { "id": "runner-no-env", "file": "src/helper/stores/runner.ts", "pattern": "refusing to put a secret in a child's environment", "claim": "subprocess-rules", "why": "a secret in a child's env is refused" },
-      { "id": "runner-clear-env", "file": "src/helper/stores/runner.ts", "pattern": "^\\s+clearEnv: true,", "claim": "subprocess-rules", "why": "children get an env built from scratch" },
-      { "id": "check-on-domain-helper", "file": "src/helper/check.ts", "pattern": "\\(checkUrlAllowed\\(recipe, rawUrl, url\\) \\|\\| \\(madeUpKey && urlOn\\(url, recipeDomains\\(recipe!\\)\\)\\)\\);", "claim": "recipes-on-domain", "why": "the helper never sends a stored key off the recipe's domains as the baked registry caps them" },
-      { "id": "check-on-domain-extension", "file": "extension/background.js", "pattern": "if \\(!chk \\|\\| !doms\\.length \\|\\| !onDomain\\(chk\\.url, doms\\)\\)", "claim": "recipes-on-domain", "why": "the extension never sends a key off the domains its check job names" },
-      { "id": "check-env-allowlist", "file": "src/helper/check.ts", "pattern": "CHECK_ENV_ALLOW\\.has\\(name\\) && !STORE_AUTH_ENV\\.includes\\(name\\)", "claim": "recipes-on-domain", "why": "a check template reads only allowlisted, non-secret env vars" },
-      { "id": "resolve-domain-ceiling", "file": "src/core/resolve.ts", "pattern": "out\\.push\\(\\[clampRecipe\\(site, e\\.recipe\\)", "claim": "recipes-on-domain", "why": "every official recipe runs capped by the baked registry" },
-      { "id": "mcp-masks-results", "file": "src/mcp/tools.ts", "pattern": "return \\{ result: noKeys\\(out\\), isError: r\\.isError \\}", "claim": "key-never-to-agent", "why": "every MCP tool result is masked" },
-      { "id": "ledger-refuses-paths", "file": "src/core/ledger.ts", "pattern": "if \\(PATHLIKE\\.test\\(dumps\\(p\\)\\)\\) throw new LedgerError", "claim": "ledger-no-secrets", "why": "the ledger refuses file paths" },
-      { "id": "feed-anti-rollback", "file": "src/core/feed.ts", "pattern": "return last === null \\|\\| last === undefined \\|\\| Number\\(v\\) >= Number\\(last\\)", "claim": "feed-signed", "why": "an older feed is refused" },
-      { "id": "feed-signature-required", "file": "src/core/feed.ts", "pattern": "if \\(!ok\\) throw new FeedError\\(\"no valid signature from a trusted key\"\\)", "claim": "feed-signed", "why": "an unsigned feed is refused" },
-      { "id": "telemetry-validated", "file": "src/core/telemetry.ts", "pattern": "return S\\.eventProblem\\(e\\) === null \\? e : null;", "claim": "telemetry-anonymous", "why": "every event is validated against the field allowlist" },
-      { "id": "extension-consent-gate", "file": "extension/background.js", "pattern": "^async function consented\\(\\)", "claim": "settings-gate", "why": "nothing runs before the one consent" }
+      {
+        "id": "helper-loopback",
+        "file": "src/helper/server.ts",
+        "pattern": "hostname: \"127\\.0\\.0\\.1\"",
+        "claim": "helper-local-only",
+        "why": "the helper binds loopback only"
+      },
+      {
+        "id": "helper-host-check",
+        "file": "src/helper/server.ts",
+        "pattern": "if \\(host !== `127\\.0\\.0\\.1:\\$\\{this\\.port\\}` && host !== `localhost:\\$\\{this\\.port\\}`\\) return \"forbidden\"",
+        "claim": "helper-local-only",
+        "why": "foreign Host headers (DNS rebinding) are refused"
+      },
+      {
+        "id": "helper-header-check",
+        "file": "src/helper/server.ts",
+        "pattern": "if \\(hdr\\(req, \"\"\\) !== \"1\"\\) return \"forbidden\"",
+        "claim": "helper-local-only",
+        "why": "the X-Keystand header (a simple cross-site request can't set it)"
+      },
+      {
+        "id": "helper-origin-check",
+        "file": "src/helper/server.ts",
+        "pattern": "if \\(origin !== null && !origin\\.startsWith\\(\"chrome-extension://\"\\)\\) return \"forbidden\"",
+        "claim": "helper-local-only",
+        "why": "web origins are refused"
+      },
+      {
+        "id": "runner-no-argv",
+        "file": "src/helper/stores/runner.ts",
+        "pattern": "^\\s+if \\(raws\\.some\\(\\(r\\) => a\\.includes\\(r\\)\\)\\) \\{$",
+        "claim": "subprocess-rules",
+        "why": "a secret on a command line is refused"
+      },
+      {
+        "id": "runner-no-env",
+        "file": "src/helper/stores/runner.ts",
+        "pattern": "refusing to put a secret in a child's environment",
+        "claim": "subprocess-rules",
+        "why": "a secret in a child's env is refused"
+      },
+      {
+        "id": "runner-clear-env",
+        "file": "src/helper/stores/runner.ts",
+        "pattern": "^\\s+clearEnv: true,",
+        "claim": "subprocess-rules",
+        "why": "children get an env built from scratch"
+      },
+      {
+        "id": "check-on-domain-helper",
+        "file": "src/helper/check.ts",
+        "pattern": "\\(checkUrlAllowed\\(recipe, rawUrl, url\\) \\|\\| \\(madeUpKey && urlOn\\(url, recipeDomains\\(recipe!\\)\\)\\)\\);",
+        "claim": "recipes-on-domain",
+        "why": "the helper never sends a stored key off the recipe's domains as the baked registry caps them"
+      },
+      {
+        "id": "check-on-domain-extension",
+        "file": "extension/background.js",
+        "pattern": "if \\(!chk \\|\\| !doms\\.length \\|\\| !onDomain\\(chk\\.url, doms\\)\\)",
+        "claim": "recipes-on-domain",
+        "why": "the extension never sends a key off the domains its check job names"
+      },
+      {
+        "id": "check-env-allowlist",
+        "file": "src/helper/check.ts",
+        "pattern": "CHECK_ENV_ALLOW\\.has\\(name\\) && !STORE_AUTH_ENV\\.includes\\(name\\)",
+        "claim": "recipes-on-domain",
+        "why": "a check template reads only allowlisted, non-secret env vars"
+      },
+      {
+        "id": "resolve-domain-ceiling",
+        "file": "src/core/resolve.ts",
+        "pattern": "out\\.push\\(\\[clampRecipe\\(site, e\\.recipe\\)",
+        "claim": "recipes-on-domain",
+        "why": "every official recipe runs capped by the baked registry"
+      },
+      {
+        "id": "mcp-masks-results",
+        "file": "src/mcp/tools.ts",
+        "pattern": "return \\{ result: noKeys\\(out\\), isError: r\\.isError \\}",
+        "claim": "key-never-to-agent",
+        "why": "every MCP tool result is masked"
+      },
+      {
+        "id": "ledger-refuses-paths",
+        "file": "src/core/ledger.ts",
+        "pattern": "if \\(PATHLIKE\\.test\\(dumps\\(p\\)\\)\\) throw new LedgerError",
+        "claim": "ledger-no-secrets",
+        "why": "the ledger refuses file paths"
+      },
+      {
+        "id": "feed-anti-rollback",
+        "file": "src/core/feed.ts",
+        "pattern": "return last === null \\|\\| last === undefined \\|\\| Number\\(v\\) >= Number\\(last\\)",
+        "claim": "feed-signed",
+        "why": "an older feed is refused"
+      },
+      {
+        "id": "feed-signature-required",
+        "file": "src/core/feed.ts",
+        "pattern": "if \\(!ok\\) throw new FeedError\\(\"no valid signature from a trusted key\"\\)",
+        "claim": "feed-signed",
+        "why": "an unsigned feed is refused"
+      },
+      {
+        "id": "telemetry-validated",
+        "file": "src/core/telemetry.ts",
+        "pattern": "return S\\.eventProblem\\(e\\) === null \\? e : null;",
+        "claim": "telemetry-anonymous",
+        "why": "every event is validated against the field allowlist"
+      },
+      {
+        "id": "extension-consent-gate",
+        "file": "extension/background.js",
+        "pattern": "^async function consented\\(\\)",
+        "claim": "settings-gate",
+        "why": "nothing runs before the one consent"
+      }
     ]
   }
 }

@@ -9,7 +9,8 @@ import { DEFAULTS, PRESETS } from "../../src/core/policy.ts";
 import { assert, assertEquals } from "./_assert.ts";
 import { allowTestRoots, ROOT } from "./_helpers.ts";
 import { mintGateMessage, mintLikeClick } from "../../src/core/mintgate.ts";
-import { GRANT, sessionDomains } from "../../src/helper/drive.ts";
+import { DESTRUCTIVE, GRANT, sessionDomains } from "../../src/helper/drive.ts";
+import { learnStepProblem } from "../../src/core/injection.ts";
 import { startHelper } from "../../src/helper/server.ts";
 import { ENGINE } from "../../src/core/resolve.ts";
 
@@ -686,4 +687,13 @@ Deno.test("an emailed code's sender must be the site's own domain, on two-part s
     assert(senderFitsSite(`noreply${"@"}mail.ours.${tld}`, [`console.ours.${tld}`]), tld);
   }
   assert(senderFitsSite(`noreply${"@"}mail.groq.com`, ["console.groq.com"]));
+});
+
+Deno.test("drive: trash, expire, archive and discard are destructive words (security review 2026-12-21 M3)", () => {
+  for (const w of ["Trash", "Expire key", "Archive", "Discard token"]) {
+    assert(DESTRUCTIVE.test(w), `rowclick asks for ${w}`);
+    const v = learnStepProblem("click", { role: "button", name: w, visible: true });
+    assert(!!v.block && /destructive wording/.test(v.block), `drive click refuses ${w}: ${JSON.stringify(v)}`);
+  }
+  assert(!DESTRUCTIVE.test("Create key"));
 });
