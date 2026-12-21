@@ -215,7 +215,9 @@ const category = (p: Page) => CATEGORIES[p.data.category] ?? p.data.category;
 /** Category label -> the pages in it, biggest first. Shared by the directory, the crumbs and the category pages. */
 function byCategory(pages: Page[]): [string, Page[]][] {
   const byCat = new Map<string, Page[]>();
-  for (const p of pages) byCat.set(category(p), [...(byCat.get(category(p)) ?? []), p]);
+  // Pending drafts are noindex, so they are never listed: not in a directory, a category page or the sitemap's
+  // category hubs (Search Console reported them "Excluded by noindex tag" after finding them through these links).
+  for (const p of pages.filter(live)) byCat.set(category(p), [...(byCat.get(category(p)) ?? []), p]);
   return [...byCat].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
 }
 
@@ -292,7 +294,8 @@ function answer(p: Page): string {
 }
 
 /** Related: up to 6 sites, same category first, then the curated list and sites that list this one. */
-function relatedOf(p: Page, all: Page[]): Page[] {
+function relatedOf(p: Page, everything: Page[]): Page[] {
+  const all = everything.filter(live); // a noindex draft is never linked from another page
   const sameCat = all.filter((x) => x !== p && category(x) === category(p));
   const curated = (p.data.related ?? []).map((s: string) => all.find((x) => x.site === s)).filter(Boolean) as Page[];
   const back = all.filter((x) => (x.data.related ?? []).includes(p.site)).sort((a, b) => a.name.localeCompare(b.name));
@@ -596,12 +599,90 @@ function mark(p: Page): { label: string; scope: string; not: string } | null {
   return { label: LEVEL[lvl], scope, not };
 }
 
+/** host + path of an https URL (no query, no fragment), or null. */
+function hostPath(u: unknown): string | null {
+  try {
+    const x = new URL(String(u));
+    return x.protocol === "https:" ? x.host + (x.pathname === "/" ? "" : x.pathname.replace(/\/$/, "")) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A site's own button text from the recipe, shown only when it is plain words (no placeholder, no selector). */
+const uiText = (t: unknown): string | null =>
+  typeof t === "string" && t.trim() && t.length <= 40 && !/[{}<>\[\]$]/.test(t) ? t.trim() : null;
+
+/** "What Keystand does on X": the page's own facts from its recipe, so each key page says something no other page
+ * does (Search Console: "Crawled - currently not indexed" on look-alike pages). Only the keys page, the domains, the
+ * site's button labels, the env var, the expiry, the check host and the revoke style; never a recipe note, a selector,
+ * a header value or anything about the key's format (readKey steps are skipped). Null without a tested recipe. */
+export function keystandDoes(p: Page): { where: string | null; steps: string[] } | null {
+  const r = p.recipe;
+  const f = facts(p);
+  if (!r || !f.level) return null;
+  const name = esc(short(p));
+  const doms = ((r.domains ?? []) as string[]).filter((d) => /^[a-z0-9.-]+$/.test(d));
+  const onDomain = (hp: string | null) =>
+    hp !== null && doms.some((d) => hp.split("/")[0] === d || hp.split("/")[0].endsWith(`.${d}`));
+  const where = hostPath(f.keysPage);
+  const b = (t: string) => `<strong>${esc(t)}</strong>`;
+  const steps: string[] = [];
+  steps.push(
+    `Opens ${
+      where ? `<code>${esc(where)}</code>, the ${name} keys page,` : `the ${name} keys page`
+    } in your own Chrome${
+      doms.length ? ` and acts only on ${doms.map((d) => `<code>${esc(d)}</code>`).join(", ")}` : ""
+    }.`,
+  );
+  steps.push(
+    `Signs in, or signs up first, only if your settings allow it. Passwords, CAPTCHAs, payment and phone codes stay with you.`,
+  );
+  const clicks = ((r.steps ?? []) as Obj[]).filter((s) => s?.action === "click");
+  const first = uiText(clicks[0]?.text);
+  const mint = uiText(clicks.find((s) => s?.mints)?.text);
+  const days = Number((r.expiry as Obj | undefined)?.days) || null;
+  steps.push(
+    [
+      first && first !== mint ? `Clicks ${b(first)}, names the key` : "Names the key",
+      " with a name no other key on the site has",
+      days ? `, sets it to expire in ${days} days` : "",
+      mint ? ` and presses ${b(mint)} once` : " and creates it once",
+      ". A create is never retried.",
+    ].join(""),
+  );
+  steps.push(
+    `Saves it${
+      f.env ? ` as <code>${esc(f.env)}</code>` : ""
+    } where your settings say (your project's <code>.env</code> and the Keychain by default). Your agent never sees the value.`,
+  );
+  const check = hostPath((r.check as Obj | undefined)?.url);
+  if (onDomain(check)) {
+    steps.push(`<code>${CLI} check</code> asks <code>${esc(check!)}</code> whether the key still works.`);
+  }
+  const rv = (r.revoke ?? null) as Obj | null;
+  if (rv?.unsupported) {
+    steps.push(`${name} can't delete a key, only let it expire, so <code>${CLI} revoke</code> hands that step to you.`);
+  } else if (rv) {
+    const press = uiText(rv.menuItem) ?? uiText(rv.rowButton);
+    const confirm = uiText(rv.confirmButton);
+    steps.push(
+      `<code>${CLI} revoke</code> finds that key's own row on the keys page${
+        press ? `, presses ${b(press)} there` : rv.method === "auto" ? ", presses its delete control" : ""
+      }${
+        confirm && confirm !== press ? ` and confirms with ${b(confirm)}` : ""
+      }, once, then removes the stored copies.`,
+    );
+  }
+  return { where, steps };
+}
+
 function renderPage(p: Page, all: Page[]): string {
   const f = facts(p);
   const d = p.data;
   const url = `${SITE_URL}/get/${p.site}/`;
   const cat = category(p);
-  const catHasPage = all.filter((x) => category(x) === cat).length >= 2;
+  const catHasPage = all.filter((x) => live(x) && category(x) === cat).length >= 2;
   const related = relatedOf(p, all);
   const modified = [f.checked, f.verifiedAt].filter(Boolean).sort().at(-1);
   // the page's first date in the data: the oldest fact read or recipe test (published; dateModified is the newest)
@@ -763,6 +844,21 @@ function renderPage(p: Page, all: Page[]): string {
 </section>`
     : "";
 
+  const kd = keystandDoes(p);
+  const does = kd
+    ? `<section id="keystand">
+  <h2>What ${BRAND} does on ${esc(short(p))}</h2>
+  ${
+      kd.where
+        ? `<p>The key lives on <a href="${esc(String(f.keysPage))}" rel="nofollow">${esc(kd.where)}</a>. <code>${
+          esc(vaultCmd(p))
+        }</code> goes there for you:</p>`
+        : ""
+    }
+  <ol class="steps">${kd.steps.map((s) => `<li>${s}</li>`).join("")}</ol>
+</section>`
+    : "";
+
   const how = `<section id="how" data-how>
   <h2>${esc(howTitle(p))}</h2>
   <p>Getting it by hand is a multi-step process:</p>
@@ -813,6 +909,7 @@ function renderPage(p: Page, all: Page[]): string {
     ["what", `What is ${short(p)}?`, what],
     ["pricing", "Pricing", pricing],
     ["how", "How to get a key", how],
+    ["keystand", `What ${BRAND} does`, does],
     ["use", "Use it", use],
     ["faq", "Questions", faq],
     ["errors", "Errors", errors],
@@ -839,6 +936,7 @@ function renderPage(p: Page, all: Page[]): string {
   <div class="main">
     ${pricing}
     ${how}
+    ${does}
     ${use}
     ${faq}
     ${errors}
@@ -884,7 +982,9 @@ function renderCat(cat: string, members: Page[], cats: [string, Page[]][]): stri
   const desc = `API keys for the ${members.length} ${cat} sites we checked; ${
     freeN === 1 ? `${freeN} has` : `${freeN} have`
   } a free tier. What each API does, its pricing, limits, and the command that gets the key.`;
-  const others = cats.filter(([c]) => c !== cat).map(([c]) => `<a href="/get/category/${slug(c)}/">${esc(c)}</a>`);
+  const others = cats.filter(([c, ps]) => c !== cat && ps.length >= 2).map(([c]) =>
+    `<a href="/get/category/${slug(c)}/">${esc(c)}</a>`
+  );
   const ld = [
     {
       "@context": "https://schema.org",
@@ -2024,7 +2124,10 @@ export async function build(out = OUT): Promise<string[]> {
     });
   }
   pages.sort((a, b) => short(a).localeCompare(short(b)));
-  SITE_COUNT.n = pages.length;
+  // What a reader can find: every list, count and hub uses these. Pending drafts are still built (noindex, for review)
+  // but no page links to them.
+  const listed = pages.filter(live);
+  SITE_COUNT.n = listed.length;
   await Deno.remove(out, { recursive: true }).catch(() => {});
   const written: string[] = [];
   const put = async (rel: string, text: string) => {
@@ -2044,12 +2147,28 @@ export async function build(out = OUT): Promise<string[]> {
     }
   };
   if (exists(STATIC)) await copyStatic("");
+  // One hop per old URL. Cloudflare Pages takes the first rule that matches, so these exact rules come before the
+  // static file's /keys/* fallback, which sends /keys/<site> to /get/<site> and then Pages' own 308 adds the slash
+  // (two hops; Search Console counts each as "Page with redirect"). Every site, pending drafts too: their target is
+  // still built.
+  if (exists(`${STATIC}/_redirects`)) {
+    const oneHop = pages.flatMap((p) => [
+      `/keys/${p.site} /get/${p.site}/ 301`,
+      `/keys/${p.site}/ /get/${p.site}/ 301`,
+      `/keys/${p.site}.md /get/${p.site}.md 301`,
+    ]);
+    await put(
+      "_redirects",
+      `# generated by site/build.ts: one hop for each old /keys/<site> URL\n${oneHop.join("\n")}\n\n` +
+        (await Deno.readTextFile(`${STATIC}/_redirects`)),
+    );
+  }
   await put("style.css", CSS);
   await put("site.js", SCRIPT);
   await put("keystand-mark.svg", (await Deno.readTextFile(FAVICON_SVG)).trim() + "\n");
-  await put("index.html", renderIndex(pages));
-  await put("get/index.html", renderKeysIndex(pages));
-  for (const [rel, text] of buildDocs(pages.length).files) await put(rel, text);
+  await put("index.html", renderIndex(listed));
+  await put("get/index.html", renderKeysIndex(listed));
+  for (const [rel, text] of buildDocs(listed.length).files) await put(rel, text);
   await put("terms/index.html", await renderTerms("terms"));
   await put("privacy/index.html", await renderTerms("privacy"));
   for (const p of pages) {
@@ -2069,8 +2188,8 @@ export async function build(out = OUT): Promise<string[]> {
   await put("pricing/index.html", renderPricing());
   for (const [rel, text] of buildBlog()) await put(rel, text);
   await put("pricing.md", renderPricingMd());
-  await put("free-ai-api-keys/index.html", renderFreeHtml(pages));
-  await put("free-ai-api-keys.md", renderFreeMd(pages));
+  await put("free-ai-api-keys/index.html", renderFreeHtml(listed));
+  await put("free-ai-api-keys.md", renderFreeMd(listed));
   await put(
     "get/index.json",
     JSON.stringify(
@@ -2237,7 +2356,7 @@ export async function build(out = OUT): Promise<string[]> {
         `  <url><loc>${SITE_URL}/pricing/</loc>${lm(newest)}</url>`,
         `  <url><loc>${SITE_URL}/free-ai-api-keys/</loc><lastmod>${newest}</lastmod></url>`,
         ...blogUrls().map((b) => `  <url><loc>${SITE_URL}${b.path}</loc><lastmod>${b.date}</lastmod></url>`),
-        ...docsUrls(pages.length).map((u) => `  <url><loc>${SITE_URL}${u}</loc>${lm(docsDate)}</url>`),
+        ...docsUrls(listed.length).map((u) => `  <url><loc>${SITE_URL}${u}</loc>${lm(docsDate)}</url>`),
         `  <url><loc>${SITE_URL}/status/</loc>${lm(newest)}</url>`,
         `  <url><loc>${SITE_URL}/terms/</loc>${lm(termsDate)}</url>`,
         `  <url><loc>${SITE_URL}/privacy/</loc>${lm(privacyDate)}</url>`,

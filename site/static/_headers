@@ -25,3 +25,7 @@
   Cache-Control: public, max-age=0, s-maxage=3600, must-revalidate
 /docs/*
   Cache-Control: public, max-age=0, s-maxage=3600, must-revalidate
+# The .md twins (/get/<site>.md, /faq.md, ...) are for agents and llms.txt; each repeats an HTML page, so search
+# engines skip them (Search Console: "Duplicate without user-selected canonical"). Agents still fetch them.
+/*.md
+  X-Robots-Tag: noindex

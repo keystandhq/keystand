@@ -10,3 +10,10 @@
 /security/ /docs/guides/security/ 301
 /why /docs/guides/why-keystand/ 301
 /why/ /docs/guides/why-keystand/ 301
+# docs pages that moved or went away (Search Console "Not found (404)", 2026-12-21)
+/docs/uninstall /docs/teardown/ 301
+/docs/uninstall/ /docs/teardown/ 301
+/docs/legacy /docs/ 301
+/docs/legacy/ /docs/ 301
+/docs/guides/agents /docs/agents/ 301
+/docs/guides/agents/ /docs/agents/ 301

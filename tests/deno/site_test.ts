@@ -605,6 +605,11 @@ Deno.test("drafts preview over site/data: noindex, unlisted, with the free/paid 
     assert(html.includes('content="noindex"'), "pending drafts are noindex");
     assert(!(await read(out, "llms.txt")).includes("/get/testsite"), "pending drafts are not in llms.txt");
     assert(!(await read(out, "sitemap.xml")).includes("/get/testsite/"), "or the sitemap");
+    // and no other page links to it (Search Console found noindex drafts through the directory, the category pages
+    // and Related, and listed them as "Excluded by noindex tag")
+    for (const rel of files.filter((f) => f.endsWith(".html") && f !== "get/testsite/index.html")) {
+      assert(!(await read(out, rel)).includes('href="/get/testsite/"'), `${rel} links the pending draft`);
+    }
     assert(html.includes("<title>Is the Testsite API key free? Pricing and how to get one · Keystand</title>"));
     assert(html.includes("<h1>Is the Testsite API key free?</h1>"));
     assert(html.includes("data-answer>Yes. Free to start, then pay per search.</p>"), "the answer after the H1");
@@ -797,6 +802,25 @@ Deno.test("key page: 'What is X?' first, topic tags, a neutral safety label that
     // no slash after :splat: the splat already carries one for /keys/<site>/, and files like <site>.md must not get one
     assert(redirects.includes("/keys/* /get/:splat 301"), "old key-page URLs redirect to /get/");
     assert(redirects.includes("/keys /get/ 301"), "the bare /keys redirect ends in a slash too");
+    // one hop for each old key page, before the fallback (first match wins; the fallback needs Pages' 308 as well)
+    const exact = redirects.indexOf("/keys/airtable /get/airtable/ 301");
+    assert(exact >= 0 && exact < redirects.indexOf("/keys/* /get/:splat 301"), "exact /keys/<site> rule first");
+    assert(redirects.includes("/keys/airtable.md /get/airtable.md 301"), "the old .md twin too");
+    assert(redirects.includes("/docs/uninstall/ /docs/teardown/ 301"), "renamed docs pages redirect");
+    assert((await read(out, "_headers")).includes("/*.md\n  X-Robots-Tag: noindex"), ".md twins are not indexed");
+    // What Keystand does: the page's own recipe facts, never a key prefix or a header value
+    const does = air.match(/<section id="keystand">([\s\S]*?)<\/section>/)?.[1] ?? "";
+    assert(does.includes("<code>airtable.com/create/tokens</code>"), "where the key lives");
+    assert(does.includes("<code>api.airtable.com/v0/meta/whoami</code>"), "the check host, path only");
+    assert(!/Bearer|\{key\}|\{label\}/.test(does), "no header value or placeholder");
+    // every category page linked from another category page is built
+    for (
+      const [, c] of (await read(out, "get/category/llm-inference/index.html")).matchAll(
+        /href="\/get\/category\/([^"]+)\/"/g,
+      )
+    ) {
+      assert(exists(`${out}/get/category/${c}/index.html`), `category ${c} is linked but not built`);
+    }
   }));
 
 Deno.test("homepage value props: phone sections are one screen (dvh) with touch-only mandatory snapping that can't skip; desktop video is capped", () =>
