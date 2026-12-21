@@ -584,7 +584,12 @@ test("method auto with a named control, another method, or without our key's nam
 const hook = require("../extension/net-hook.js");
 let listAnswer = null; // the body of the site's own keys-list answer, or null (no request)
 // a real Response: net-hook.js reads answers only through the natives it took at install (security review 2026-12-21 M2)
-const siteFetch = async () => new Response(listAnswer, { status: 200 });
+// Only the site's own address answers: the helper (127.0.0.1) stays blocked as in the rest of the harness. A real
+// Response to the background's pairing request made pollNextLoop wait and ask again forever, and the file never exited.
+const siteFetch = async (u) => {
+  if (!/^https:\/\/dashboard\.example\.com\//.test(String((u && u.url) || u))) throw new Error("blocked in tests");
+  return new Response(listAnswer, { status: 200 });
+};
 globalThis.fetch = siteFetch;
 hook.install(globalThis);
 const pageAsks = () => { if (listAnswer !== null) globalThis.fetch("https://dashboard.example.com/api/keys"); };
