@@ -99,7 +99,7 @@ export const DESTRUCTIVE_RE = new RegExp(
 /** Words that end or hide a key without saying delete (security review 2026-12-21 M3): a driven click on one is refused
  *  as destructive, and a rowclick with one asks the human (src/helper/drive.ts DESTRUCTIVE), in both runners. Kept out of
  *  DESTRUCTIVE_RE, which also vets recipes' create steps (an "Expiration" field there is no delete). */
-export const DRIVE_DESTRUCTIVE_RE = /\b(?:trash|expire|archive|discard)/iu;
+export const DRIVE_DESTRUCTIVE_RE = /\b(?<!never\s)(?<!no\s)(?:trash|expire|archive|discard)/iu;
 const BULK_VERB = "(?:revoke|delete|remove|reset|invalidate|expire|clear|regenerate|roll|rotate|disable|deactivate)";
 const BULK_RE = new RegExp(
   `^${BULK_VERB}\\b(?:.{0,30}\\b(?:all|every|everything)\\b|` +
