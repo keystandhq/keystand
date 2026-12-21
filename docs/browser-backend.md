@@ -54,7 +54,7 @@ came from:
 | What runs the recipe       | Keystand's own extension (`extension/`)                        | Keystand's Playwright runner, through the Playwright Extension in your own Chrome                                 |
 | What you install           | Keystand extension (Chrome Web Store; unpacked for developers) | The Playwright Extension (Chrome Web Store), which other tools already use                                        |
 | What the connection can do | Only act on a recipe's own domains; no page access otherwise   | Whatever the Playwright token allows: the whole signed-in Chrome. Keystand's runner keeps the recipe rules itself |
-| Pairing                    | the 6-digit code in the Keystand extension's popup             | the extension's token, pasted once                                                                                |
+| Pairing                    | the 6-digit code in the Keystand extension's popup             | the extension's token, by the person's Copy click in Chrome (`keystand pair playwright`)                          |
 
 The first stays the default: it is narrower, so choosing the second is a **loosening** and, like every loosening, needs
 a typed yes at a terminal (yours, or your agent's after it explains what it allows).
@@ -100,10 +100,11 @@ touch the helper's authentication, so they need their own review.
 
 ## Security notes
 
-- The Playwright token is as strong as a logged-in browser. It is asked for at a prompt that shows nothing, kept in the
-  OS vault (macOS Keychain, Windows Credential Manager, `secret-tool` on Linux), or where there is none or it can't be
-  written (an SSH session) in a 0600 file, `~/.keystand/playwright.json`. Never on a command line, in `.env`, in a log
-  or in an agent's view. `pair revoke playwright` and regenerating it in the extension both cut it off.
+- The Playwright token is as strong as a logged-in browser. It is taken from the person's Copy click (or a prompt that
+  shows nothing) and kept by default in a 0600 file, `~/.keystand/playwright.json` (one user-level file, Chrome profile
+  to token, its folder 0700); `--to keychain`, `--to doppler:...` or `--to file:PATH` choose another place, and tokens
+  kept in the Keychain before still read. Never on a command line, in `.env`, in a log or in an agent's view.
+  `pair revoke playwright` and regenerating it in the extension both cut it off.
 - Only one client can hold the Playwright Extension at a time. `keystand-pw` waits or fails with a clear line when
   another tool (a Playwright MCP session) has it.
 - Choosing the Playwright side never weakens the recipe rules: the runner refuses what the extension refuses, and the

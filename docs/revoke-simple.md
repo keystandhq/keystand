@@ -39,9 +39,11 @@ longer name", "keys list did not load again", "match_none" for keys already gone
    row", or "the only new row") asks once: "are you sure", answered by a person's typed yes at a terminal, by `--sure`,
    or skipped by `revoke_approval` `trusted_own`/`trusted`. No nonce, no terminal-only gate, no bands.
 3. **Delete.** Press the delete control inside that row (or its menu), once. Press the confirm in the dialog that opened
-   from our press; it need not name the key. One check stays, because it costs nothing: a dialog that visibly shows a
-   clearly different key's name than ours stops. Native confirms: OK on the recipe's text. Never a bulk control. Never
-   retried.
+   from our press, once; it need not name the key. The confirm is never pressed again by script and never escalated to a
+   trusted click; the row's delete control or menu item gets at most one trusted click, and only where
+   `elementFromPoint` lands on it, else the revoke stops (`trusted-click-covered`; 2026-12-21 security review, H1 and
+   H2). One check stays, because it costs nothing: a dialog that visibly shows a clearly different key's name than ours
+   stops. Native confirms: OK on the recipe's text. Never a bulk control. Never retried.
 4. **Prove** (maintainer decision 2026-12-18; `src/playwright/revoke_proof.ts`). After the delete press is confirmed and
    the dialog is closed, the revoke counts as done by the cheapest sufficient evidence, in this order, without waiting
    10 minutes:
@@ -64,12 +66,18 @@ longer name", "keys list did not load again", "match_none" for keys already gone
    proof is (c) then (b).
 5. **Already gone.** The list loaded (twice, a beat apart) and no row looks like our key, or the list is empty: the
    ledger row becomes revoked with the note "not found on the site, assumed already deleted", then the stored copies are
-   cleared by the usual marker-and-id rule. A page that merely failed to load is never taken for this: a row must carry
-   the recipe's control, or the list must say it is empty.
+   cleared by the usual marker-and-id rule. Since the 2026-12-21 security review (M2) the stored key is checked first
+   when the recipe has a check: still 2xx = not gone, `key_still_valid`, nothing deleted anywhere; gone only by a list
+   answer (step 6) with no check to agree = `partial`, `could_not_verify`, stores kept until a later `keystand check`
+   sees 401. A page that merely failed to load is never taken for this: a row must carry the recipe's control, or the
+   list must say it is empty.
 6. **List answers (2026-12-18).** While the list loads the runner reads its JSON answers in memory (summary only, never
    the body: `src/playwright/listtrace.ts`). Ours in a successful answer: wait up to ~30 s for the row. A successful,
-   unpaged keys-list answer without ours (other keys, or none): already gone, `matchedBy` `list-response`, instead of
-   guessing from empty-state words. No answer read: the old rule (words on the page, else "did not load").
+   unpaged keys-list answer without ours (other keys): already gone, `matchedBy` `list-response`, instead of guessing
+   from empty-state words, and the stores wait for the check (step 5). Since 2026-12-21 (security review M2) a keys call
+   is told by the address's path only, and an empty list or records that aren't keys prove nothing; the extension reads
+   the answers with native functions captured when its hook loads. No answer read: the old rule (words on the page, else
+   "did not load").
 7. **Report.** Every result carries `matchedBy` (tool names and score), `score`, `confirmed` (`none`, `person`, `flag`,
    `setting`) and `proof`.
 
@@ -168,8 +176,8 @@ above. What changes is who names the controls: the engine, not the recipe.
   `native-prompt`, `row-not-pinned`, `signed-out`, `off-domain`, `refused`, `wrong-key`, `not-approved`, `unsupported`,
   `needs-playwright`, `other`. A revoke that did not delete carries one as `why` in `keystand revoke --json` (a last
   line "reason code: ..." for a person) and as `why=<code>` in the dev test log's `detail`; one that did delete logs
-  `proof=<request|check|list>`. The maintainers' own report (in their private repo) counts those by reason and
-  site (words and counts only).
+  `proof=<request|check|list>`. The maintainers' own report (in their private repo) counts those by reason and site
+  (words and counts only).
 - Not in auto yet: `goneStatus` rows (a row that stays, marked revoked), `mode: "page"`, several pages (`rowOpen`,
   `after`, and a panel: `revoke.panel`, engine 16), `expire`. Those sites keep the named method.
 
@@ -198,8 +206,8 @@ different name, a different site id). Ours is not there, so it is "already gone"
 found on the site, assumed already deleted", stores by the marker-and-id rule), never deleted by position. Before this,
 `only-row` (or `new-row` with one row then and now) picked it as a low-probability match, and `--sure` or a
 `revoke_approval` of `trusted_own`/`trusted` deleted it. The position tools now point at the one row only when the
-ledger row has no name, no site id (6+ characters) and no mask at all; that still asks once. A mask match on the one
-row still picks it and asks (the mask agrees, never decides alone). Lists of two or more rows are unchanged. The core
+ledger row has no name, no site id (6+ characters) and no mask at all; that still asks once. A mask match on the one row
+still picks it and asks (the mask agrees, never decides alone). Lists of two or more rows are unchanged. The core
 (`decide` in `src/core/rowfind.ts`, `IDENTITY`, `hasEvidence`) and the extension's copy (`extension/engine.js`,
 `ks-rowfind` markers) agree. Tests: `tests/deno/rowfind_clear_test.ts` ("only row"), `tests/deno/rowfind_ext_test.ts`
 (parity vectors), `tests/revoke_simple_ext.test.js` (nothing pressed on a real page, not even with `sure`).

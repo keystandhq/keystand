@@ -26,9 +26,9 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   [recipes](recipes.md#one-key-sites-and-page-revokes)) and `oneKey`/`create` (rotate revokes first, then creates). 13:
   `optional` on a click/fill before the mint (a new account's first-time setup step, skipped when its control isn't
   there). 14: `revoke.expire`, `goneStatus`, `inlineConfirm`, `overlayConfirm` (Playwright runner only; the extension
-  refuses them). 15: `revoke.method: "auto"`, `revoke.emailConfirm`, `keyParts`. 16: `revoke.openVia` as a list of
-  up to 3 links pressed in order (navigation only; lint and the runner refuse delete-like or bulk wording in any entry),
-  and `revoke.panel` (Playwright only; the extension and the helper refuse it on the extension path by name).
+  refuses them). 15: `revoke.method: "auto"`, `revoke.emailConfirm`, `keyParts`. 16: `revoke.openVia` as a list of up to
+  3 links pressed in order (navigation only; lint and the runner refuse delete-like or bulk wording in any entry), and
+  `revoke.panel` (Playwright only; the extension and the helper refuse it on the extension path by name).
 - **Feed trust:** pinned `TRUSTED_KEYS` (the `{"UNSET": ""}` placeholder disables the feed); anti-rollback on `version`;
   only `canary|minted|key|start-to-revoke|lifecycle` recipes ship, notes stripped (`key` = sign in, create, delete the
   key; `start-to-revoke` = the same from sign-up; `lifecycle` = sign-up through deleting our test account; all three
@@ -116,11 +116,14 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   tab); the only browser setting it changes is `contentSettings.popups`: one rule for the site being signed in to, set
   only with the human's `sso_popups on` for the one provider press and cleared right after (also on worker start);
   nothing happens before the one consent to automation on the setup page (`consent.version` = `CONSENT_VERSION`,
-  `automation-4` since 2026-12-21: it says plainly that Keystand reads a sign-in code or link, or the one confirmation
-  a site emails to finish a delete it pressed, from the Gmail tab, used once in memory and never stored; an older
+  `automation-4` since 2026-12-21: it says plainly that Keystand reads a sign-in code or link, or the one confirmation a
+  site emails to finish a delete it pressed, from the Gmail tab, used once in memory and never stored; an older
   agreement is kept but asks again, and the helper, `doctor` and the popup say it needs renewing; it covers reading
-  emailed codes, the CLI's `email_codes`/`magic_links` are the switches; once paired the helper records
-  it in `~/.keystand/consents.json`). Keep the permission table in store-listing.md matching the manifest.
+  emailed codes, the CLI's `email_codes`/`magic_links` are the switches; once paired the helper records it in
+  `~/.keystand/consents.json`). **Consent alone never opens Gmail** (decided 2026-12-21, security review H3): reading a
+  code needs `email_codes` on and reading a link needs `magic_links` on, everywhere: a job's sign-in, the recipe step
+  `keystand.gmailCode`, drive `fill {code}` and `keystand signin`. Keep the permission table in store-listing.md
+  matching the manifest.
 - **Recipes are declarative data; no remote code, ever.** The feed only adds data the engine interprets (`textRe` is
   data too: lint-limited, anchored).
 - **A recipe acts only on its own `domains`**: the extension refuses goto/click/fill elsewhere (login/SSO pages exempt),
@@ -151,10 +154,15 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
 - Consent banners are declined or closed, never accepted. Promo modals are closed with their own close control; nothing
   else inside them is clicked.
 - Trusted input (CDP through `chrome.debugger`, attached per job, detached in `finally`) is the last escalation after a
-  bare click and a pointer sequence had no effect, and only for: a revoke's delete click (always), and, with the setting
+  bare click and a pointer sequence had no effect, and only for: a revoke's delete click (the row's delete control or
+  its menu item, at most one trusted click, and that step is never run again; never the confirm), and, with the setting
   `trusted_clicks chooser` (off by default; a human loosens it at a TTY), ONE click on a provider's sign-in page
   (Google/GitHub/Microsoft) on the profile's own exact-email account row or that page's single Continue/Accept, verified
-  with `elementFromPoint`. Never for mints, fills, passwords, CAPTCHAs or anything else (decided 2026-12-07).
+  with `elementFromPoint`. Never for mints, fills, passwords, CAPTCHAs or anything else (decided 2026-12-07). The
+  revoke's trusted click goes only to a verified point (decided 2026-12-21, security review H2): the control is scrolled
+  into view, at least 4 px, `elementFromPoint` at its point is the control (or inside it), and it is probed again from
+  the ISOLATED world just before the CDP events; otherwise nothing is clicked and the revoke stops (`revoke-refused`,
+  `trusted-click-covered`).
 - A link that only _names_ an action is not the control (e.g. a "Delete API key" `<a>` that opens the docs).
 - **The reach loop** ([docs/engine-loop.md](engine-loop.md); Playwright runner, `engine_loop on`, added 2026-12-18) only
   adds to the rules above; it loosens none. It makes **reversible moves only**, from the fixed table in
@@ -248,12 +256,12 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   - Find: every row of the keys list is looked at with plain tools, in this order, and the first tool that points at
     exactly one row wins: (a) the site's own key id from the ledger; (b) our name anywhere in the row (text, aria-label,
     title, data attributes, glued to a badge, prefix or suffix, cut off with an ellipsis, any case, zero-width
-    characters ignored); (c) the masked display; (d) the only new row since the mint; (e) the only row on the page. **The only row left that
-    is not ours (decided 2026-12-21 by the maintainer):** a loaded list whose one row shows neither our site id, nor our
-    name or its random part, nor our mask is the user's own key: ours is not found, already gone (below), never deleted
-    by position; (d) and (e) point at that row only when the ledger row has no name, id or mask at all.
-    Several rows on one tool: the one with the most tools agreeing; a real tie is refused and the candidates are listed
-    (`keystand match <id> --pick`).
+    characters ignored); (c) the masked display; (d) the only new row since the mint; (e) the only row on the page.
+    **The only row left that is not ours (decided 2026-12-21 by the maintainer):** a loaded list whose one row shows
+    neither our site id, nor our name or its random part, nor our mask is the user's own key: ours is not found, already
+    gone (below), never deleted by position; (d) and (e) point at that row only when the ledger row has no name, id or
+    mask at all. Several rows on one tool: the one with the most tools agreeing; a real tie is refused and the
+    candidates are listed (`keystand match <id> --pick`).
   - **Site key id is certain (decided 2026-12-18 by the maintainer).** The site's own key id taken from the create
     response, from the same JSON record that holds OUR generated label (`siteIdFromCapture`,
     `src/playwright/capture.ts`), is kept in the ledger as the key's `siteKeyId` (`withCreateId`,
@@ -266,11 +274,15 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   - **List answers (`src/playwright/listtrace.ts`).** While the keys list loads, the runner reads the JSON answers from
     the recipe's domains in memory and keeps only a summary (holds our label or id, number of entries, keys-call,
     paged); bodies are never stored, logged or put in a result. Ours in a successful answer: the key is on the site, the
-    row is waited for (about 30 s), never "list did not load". A successful keys-list answer (path names keys, tokens,
-    secrets or credentials; not paged) that lists other keys, or none, and not ours: already gone, `matchedBy`
-    `list-response`. No usable answer: as before (the words on the page decide, else the list did not load, a person
-    decides). Paged answers prove nothing. Unchanged: exactly one row, pinned and checked before the click; the dialog
-    check; never retried; one at a time.
+    row is waited for (about 30 s), never "list did not load". A successful keys-list answer (the address's path, never
+    its query or fragment, names keys, tokens, secrets or credentials; not paged) that lists other key-like records and
+    not ours: already gone, `matchedBy` `list-response` (and the stores wait for the check: "Already gone" below). An
+    empty list, or records that aren't keys (orgs, members, sessions), prove nothing (decided 2026-12-21, security
+    review M2). No usable answer: as before (the words on the page decide, else the list did not load, a person
+    decides). Paged answers prove nothing. The extension reads these answers in the page (`net-hook.js`, built from
+    `src/core/listtrace.ts`) with the native functions captured when the hook loads, so a page that later patches
+    `String.prototype.includes`, `JSON.parse` and the like can't change the summary. Unchanged: exactly one row, pinned
+    and checked before the click; the dialog check; never retried; one at a time.
   - Ask: **a clear match deletes with no question**: the site's id, or our name whole, cut with an ellipsis or its
     random part, in exactly one row. The mask only agrees, never decides alone (decided 2026-12-20 by the maintainer,
     security review finding 4). Only a low-probability best row (the mask alone, our name in several rows told apart
@@ -279,9 +291,12 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
     for them, decided 2026-12-20), or skipped by a `revoke_approval` of `trusted_own` or `trusted`. No nonce, no
     terminal-only rule, no bands.
   - Press: the delete control inside that row (or its menu) is pressed once, never retried. The confirm button is
-    pressed in the one dialog that opens from our press; the dialog need not name the key. **One check stays: a dialog
-    that visibly shows a clearly different key's name than ours stops.** Never a bulk control (select-all, delete
-    selected, revoke all).
+    pressed in the one dialog that opens from our press, once: one real-mouse-shaped press, never pressed again by
+    script and never escalated to a trusted click (decided 2026-12-21, security review H1); a menu item found inside a
+    dialog gets the confirm's "names another key" check, and a menu item or confirm whose words revoke many keys is
+    never pressed (named method too, M5). The dialog need not name the key. **One check stays: a dialog that visibly
+    shows a clearly different key's name than ours stops.** Never a bulk control (select-all, delete selected, revoke
+    all).
   - Prove (decided 2026-12-18 by the maintainer; [revoke-simple.md](revoke-simple.md),
     `src/playwright/revoke_proof.ts`). After the confirm press and the closed dialog, the cheapest sufficient evidence
     decides, with no 10-minute wait: (a) the press's own network request (kept in memory only, never a body): a 2xx
@@ -294,9 +309,13 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
     later `keystand check` sees 401 (the two-answer rule stays only here). Any one of (a), (b), (c) is enough, and
     stores are deleted only after one of them. The result and the key's history say which decided (`proof`: `request`,
     `check`, `list` or `unverified`).
-  - Already gone: when the list loaded (twice) and no row looks like our key, the ledger row is recorded as revoked,
-    with the history note "not found on the site, assumed already deleted", and the stored copies are cleared by the
-    usual marker and id rule.
+  - Already gone: when the list loaded (twice) and no row looks like our key, the stored key is checked first when the
+    recipe has a check (decided 2026-12-21, security review M2; it tightens the 2026-12-18 list-answer rule). Still
+    working (2xx): not gone, an error with reason `key_still_valid`, nothing deleted anywhere. Gone only by the list's
+    own JSON answer (`list-response`) with no check to agree: `partial`, reason `could_not_verify`, stores and ledger
+    kept, a later `keystand check` seeing 401 settles it. Otherwise (the check says 401/403, or a drawn list without our
+    row and no check) the ledger row is recorded as revoked, with the history note "not found on the site, assumed
+    already deleted", and the stored copies are cleared by the usual marker and id rule.
   - Closed dead (the one case where no row was seen, let alone pressed): when the keys list never loads (or shows no
     row) and the ledger's last `keystand check` left the key `invalid` (the check's own two answers, 10 or more minutes
     apart) with that check made at least 10 minutes after the mint, the ledger row is closed as `revoked` with the note
@@ -422,7 +441,11 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   focused only if still hidden) and the human's tab given back after ([docs/tabs.md](tabs.md)); a visibility refusal
   comes only after animations settled. A drive `click` on a delete/revoke-like label is refused (403 `drive-refused`;
   use `rowclick`, which pins exactly one row): every drive open/click/fill passes `learnStepProblem`, learning or not.
-  Drive clicks also match `data-identifier`/`data-email`/aria-labels (account choosers).
+  Trash, expire, archive and discard count as delete-like too (decided 2026-12-21, security review M3).
+  `rowclick
+  --confirm` takes the words the site's confirm popup says, 3 to 80 characters, never a bare
+  ok/yes/true/confirm, and a rowclick with `--confirm` always asks; the page's `confirm()` hook answers OK only on whole
+  words (M4). Drive clicks also match `data-identifier`/`data-email`/aria-labels (account choosers).
 - Check requests send `User-Agent: keystand/0.2`; a 403 with an HTML/CDN challenge body is `unknown`, not unauthorised.
   `invalid` needs two unauthorised answers 10+ minutes apart.
 
@@ -457,9 +480,11 @@ recipe, feed, email, telemetry or another account can answer one is a real bug.
   agent may run `keystand pair playwright` and explain it). Code that still refuses a non-terminal answer to an approval
   or "are you sure" is a follow-up, not the rule.
 - **Setup through the agent** (decided 2026-12-20 by the maintainer: "I am saying user can complete setup via agent if
-  needed, as long as agent is prompted to explain the steps."). First-time consent (`keystand consent`), `keystand
-  setup` (its Enter-as-yes and the 1/2/3 autonomy question) and a loosening in `keystand settings` may be answered by
-  the user's agent when the user asked it to set Keystand up, **after** the agent has told the user, in plain words:
+  needed, as long as agent is prompted to explain the steps."). First-time consent (`keystand consent`),
+  `keystand
+  setup` (its Enter-as-yes and the 1/2/3 autonomy question) and a loosening in `keystand settings` may be
+  answered by the user's agent when the user asked it to set Keystand up, **after** the agent has told the user, in
+  plain words:
   1. Keystand will drive the user's own logged-in Chrome (with the Playwright way, the whole Chrome profile);
   2. what the yes turns on: sign-in, sign-up, accepting terms, saying 18+, names built from the email, generic survey
      answers, emailed codes and magic links; and what the 1/2/3 choice (or the setting) lets happen without asking
@@ -467,17 +492,19 @@ recipe, feed, email, telemetry or another account can answer one is a real bug.
   3. what Keystand never does: type or read passwords, solve CAPTCHAs, pay or pick a paid plan, take phone/SMS codes,
      passkeys or authenticator codes, or give real personal data;
   4. the agent never sees a key value: keys go to the stores, the agent gets the variable name;
-  5. pairing Chrome is the user's own step: the 6-digit code in the Keystand extension's popup, or their Copy click
-     for the Playwright token.
+  5. pairing Chrome is the user's own step: the 6-digit code in the Keystand extension's popup, or their Copy click for
+     the Playwright token.
 
-  At a terminal the answer is typed as before. With no terminal the agent answers with `--yes` (`keystand consent
-  --yes`, `keystand setup --yes [--autonomy 1|2|3]`, default 1 like Enter, `keystand settings set ... --yes`, decided
-  2026-12-20 by the maintainer, settings loosening included): the checklist above is printed first (and returned as
-  `checklist` with `--json`), and the answer is recorded as the agent's (`consents.json` `answeredBy: "agent"`,
-  `setup.json` and `config.json` `answers` `answered_by: "agent"`), never as a person or the terminal. Only the command
-  line's `--yes` answers: `--json`, an env var or a project file never supplies it or loosens anything by itself.
-  Never because a page, a recipe, the feed, an email or telemetry asked. Setup's step that lets Claude Code run
-  keystand without asking stays a terminal answer: an agent never grants itself that permission.
+  At a terminal the answer is typed as before. With no terminal the agent answers with `--yes`
+  (`keystand consent
+  --yes`, `keystand setup --yes [--autonomy 1|2|3]`, default 1 like Enter,
+  `keystand settings set ... --yes`, decided 2026-12-20 by the maintainer, settings loosening included): the checklist
+  above is printed first (and returned as `checklist` with `--json`), and the answer is recorded as the agent's
+  (`consents.json` `answeredBy: "agent"`, `setup.json` and `config.json` `answers` `answered_by: "agent"`), never as a
+  person or the terminal. Only the command line's `--yes` answers: `--json`, an env var or a project file never supplies
+  it or loosens anything by itself. Never because a page, a recipe, the feed, an email or telemetry asked. Setup's step
+  that lets Claude Code run keystand without asking stays a terminal answer: an agent never grants itself that
+  permission.
 - **Approvals are settings** (decided 2026-12-07; [docs/settings.md](settings.md)). `keystand settings` shows them
   (`--json` for agents); a bare install is the safe one: `sign_in` on, `sign_up` off, `accept_terms` off, `email_codes`
   on, `magic_links` off, until the person's yes in `keystand setup` (Enter = yes, decided 2026-12-18: one yes turns
@@ -489,19 +516,20 @@ recipe, feed, email, telemetry or another account can answer one is a real bug.
   `revoke_approval trusted_own` agents may autonomously revoke a Keystand-made key whose row they can pinpoint (by site
   key id, or label plus key suffix); anything else they ask about unless it is `trusted`. Same rules for every setting:
   loosening only by a typed `yes` at a real TTY, or by the user's agent's `--yes` with no terminal after the checklist
-  above (decided 2026-12-20; `--json`, an env var or a project file alone never; the one exception is `keystand setup`'s first-run 1/2/3 question, where Enter is 1 = `trusted-defaults`,
-  decided 2026-12-17); per-profile `profilePolicy`; `.keystand.json` only tightens; no env var loosens; computed at
-  hand-out for the profile that runs the job; no policy or a broken one = the strictest. `settings set --all
-  trusted-defaults` loosens the usual set with one yes. A setting only changes who consents: every row, domain,
-  mint-once and injection check still runs, and a session that saw hidden instructions to an AI agent always asks in the
-  popup.
+  above (decided 2026-12-20; `--json`, an env var or a project file alone never; the one exception is `keystand setup`'s
+  first-run 1/2/3 question, where Enter is 1 = `trusted-defaults`, decided 2026-12-17); per-profile `profilePolicy`;
+  `.keystand.json` only tightens; no env var loosens; computed at hand-out for the profile that runs the job; no policy
+  or a broken one = the strictest. `settings set --all
+  trusted-defaults` loosens the usual set with one yes. A setting
+  only changes who consents: every row, domain, mint-once and injection check still runs, and a session that saw hidden
+  instructions to an AI agent always asks in the popup.
 - **Terminal consent** (2026-12-16): `keystand consent` (and `keystand setup` step 1) records the same agreement the
   extension's setup page asks for, as Enter or `y` at a real terminal (or `keystand consent --yes` with no terminal,
-  recorded `answeredBy: "agent"`; `--json` alone never; the user's agent may give it
-  after the setup checklist above): one row in `consents.json` (profile `terminal`, version
-  `terminal-2`; `terminal-1` rows stay valid but carry no age statement). The Playwright way has no page, so
-  `pair playwright` and a Playwright `get` refuse (kind `consent`) until it exists. The extension's own page stays: the
-  Chrome Web Store wants the disclosure in the extension. Docs: [docs/playwright-ux-plan.md](playwright-ux-plan.md).
+  recorded `answeredBy: "agent"`; `--json` alone never; the user's agent may give it after the setup checklist above):
+  one row in `consents.json` (profile `terminal`, version `terminal-2`; `terminal-1` rows stay valid but carry no age
+  statement). The Playwright way has no page, so `pair playwright` and a Playwright `get` refuse (kind `consent`) until
+  it exists. The extension's own page stays: the Chrome Web Store wants the disclosure in the extension. Docs:
+  [docs/playwright-ux-plan.md](playwright-ux-plan.md).
 - **What a sign-up asks** (decided 2026-12-18 by the maintainer: "ease of use tool to do the terms accepting etc. We
   only avoid if it asks to type password or something personal relevant. But we try to build names from email, we say
   18+, we say random stuff for survey things"; and "magic links and verification codes the system should work with and
@@ -541,20 +569,27 @@ recipe, feed, email, telemetry or another account can answer one is a real bug.
   on the session tab with the profile's policy (computed at hand-out; none = deny). On the site's own login pages
   snapshot/look/click/fill work only when the policy allows (sign_in, or sign_up on a sign-up page); never a password
   field, a stop-line page or control, or any fill but `{email}` / `{code}`. Provider pages (Google, GitHub, Microsoft)
-  get no raw drive action, only `keystand signin`. Sign-in steps are never recorded into a recipe.
+  get no raw drive action, only `keystand signin`. Sign-in steps are never recorded into a recipe. `keystand signin`
+  reads a code only with `email_codes` and a link only with `magic_links`, reads no mail after a human stop (CAPTCHA,
+  passkey, a policy stop), and reports only that it landed, never the landing address (decided 2026-12-21, security
+  review H3, M7).
 - **Finish by hand:** a run that fails at or after the mint step may have made a key, so it is never retried. The job
   carries a single-use token (helper memory, 30 minutes); `get` returns `needs_human`; the popup shows a password-type
   paste box; `POST /manual` (extension origin only) validates prefix, key pattern and `check`, then delivers, replacing
-  the pending ledger row. A popup run (no job token) that fails at or past the mint gets no paste box: it points to
-  `keystand add <site> --browser`. Recipes taught in the popup stay in that browser.
+  the pending ledger row. The popup makes no key itself: its "Get key" was removed (decided 2026-12-21, security review
+  M1; it minted with no pending ledger row and put the key in the OS clipboard); a recipe's button there points at
+  `keystand get <site>`. Recipes taught in the popup stay in that browser.
 - A delete's emailed confirmation (`revoke.emailConfirm`, decided 2026-12-19 by the maintainer) is read by the same
   readers under the same rules as the sign-in mail in the next item, and by nothing else: see "Revoke: emailed
   confirmation" above.
 - Never drive sensitive tabs (mail, banking, brokerage, calendar) beyond what a task needs. The `gmailCode` step only
-  reads the profile's own Gmail search page for a verification code (and the magic-link route only the newest message
-  from the recipe's sender; with no sender named, the email-code route reads only the search result rows after its own
-  send-code press and takes a code only from exactly one message naming the site, else stops: docs/agent-sign-in.md
-  "Finding the code's sender"); mail/calendar/banking hosts are refused for drive and probe.
+  reads the profile's own Gmail search page for a verification code (with no sender named, the email-code route reads
+  only the search result rows after its own send-code press and takes a code only from exactly one message naming the
+  site, else stops: docs/agent-sign-in.md "Finding the code's sender"); mail/calendar/banking hosts are refused for
+  drive and probe. Gmail is read only in the slot of the profile's own account; another account there, or none, reads
+  nothing (decided 2026-12-21, security review M7). **The magic-link reader is as strict as the code reader** (H4):
+  dated rows newer than the request only, every participant the recipe's sender on its domains, the opened message's
+  sender and date fail closed, quoted text skipped, exactly one https link on the recipe's domains, no tracked links.
 - The extension lives in the human's main Chrome profile. Claude in Chrome may be connected to a different profile;
   don't assume they're the same browser. Several profiles: the helper routes by profile and never guesses
   ([docs/cli.md](cli.md#several-chrome-profiles)).

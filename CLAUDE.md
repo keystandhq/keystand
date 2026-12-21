@@ -159,7 +159,8 @@ in that area.** Shortening here never loosens a rule there.
   row), then the other tools as before. Two rows with the id or the random part are a tie: refused. The keys list's own
   JSON answers (read in memory, never kept) say whether the key exists: ours in a list answer means wait for the row; a
   successful keys-list answer without ours means gone (`matchedBy` `list-response`); none read means the list did not
-  load. The one-row pin before the click, the dialog check, one press and no retry are unchanged.
+  load. A keys call is told by its path only; an empty list or records that aren't keys prove nothing (decided
+  2026-12-21 security review). The one-row pin before the click, the dialog check, one press and no retry are unchanged.
 - **Are you sure only when unsure:** "Are you sure only matters if key choice is low probability. If very sure it is the
   intended key, no are-you-sure needed." A clear match (the site's id, or our name whole, cut or its random part, in
   exactly one row) deletes with no question. The mask only agrees, never decides alone (decided 2026-12-20 by the
@@ -167,8 +168,8 @@ in that area.** Shortening here never loosens a rule there.
   low-probability best row asks once: a typed yes at a terminal, `--sure`, or `revoke_approval` `trusted_own`/`trusted`.
   The user's own agent may give that answer for the user (decided 2026-12-20).
 - The delete control inside that row is pressed once, never retried; the confirm is pressed in the dialog our press
-  opened. A dialog that visibly names a clearly different key stops. Never a bulk control (select-all, delete selected,
-  revoke all).
+  opened, once, never again by script or by a trusted click (decided 2026-12-21 security review). A dialog that visibly
+  names a clearly different key stops. Never a bulk control (select-all, delete selected, revoke all).
 - Proof (decided 2026-12-18): any ONE of (a) the delete request itself, 2xx, naming our site id or label (memory only),
   (b) an immediate check of the stored key answering 401/403, (c) our row gone from a reloaded list that is drawn. A
   check that still answers 2xx is a failure (never retried, stores kept) and beats (a) and (c). Nothing decisive is
@@ -183,10 +184,12 @@ in that area.** Shortening here never loosens a rule there.
   decides. No mail in the bounded wait, or mail closed: `partial`, reason `email_confirm_pending`, stores kept, never
   retried; a later `keystand check` seeing 401 settles it.
 - A list that loaded with no row like ours means already gone: recorded as revoked ("not found on the site, assumed
-  already deleted"), then the stored copies go by the marker-and-id rule below. **The only row left that is not ours
-  (decided 2026-12-21 by the maintainer):** one row showing neither our site id, our name or random part, nor our mask
-  is the user's own key: already gone, never deleted by position (only a ledger row with no name, id or mask lets
-  "the only row" point at it, and that asks).
+  already deleted"), then the stored copies go by the marker-and-id rule below. The stored key is checked first (decided
+  2026-12-21 security review): still 2xx is `key_still_valid`, nothing deleted; gone only by the list's JSON answer,
+  with no check to agree, is `partial`, `could_not_verify`, stores kept. **The only row left that is not ours (decided
+  2026-12-21 by the maintainer):** one row showing neither our site id, our name or random part, nor our mask is the
+  user's own key: already gone, never deleted by position (only a ledger row with no name, id or mask lets "the only
+  row" point at it, and that asks).
 - Results carry `matchedBy` (tools, score) and `confirmed` (`none`, `person`, `flag`, `setting`); `person` and `flag`
   are the user's answer, typed by them or by their own agent.
 - A key the user made (discovered) is revoked only with their consent; one used in the last 30 days (or undated) takes
@@ -214,7 +217,9 @@ in that area.** Shortening here never loosens a rule there.
   check URL off those domains.
 - Consent banners are declined or closed, never accepted. Native prompts are answered Cancel unless a rule says
   otherwise.
-- Trusted (CDP) input only for a revoke's delete click and, if the human enabled it, one provider chooser click.
+- Trusted (CDP) input only for a revoke's delete click and, if the human enabled it, one provider chooser click. The
+  revoke's trusted click is refused unless `elementFromPoint` lands on the control (`trusted-click-covered`, decided
+  2026-12-21 security review).
 
 **Humans decide**
 
@@ -254,12 +259,16 @@ in that area.** Shortening here never loosens a rule there.
   human.
 - Never drive mail, banking, brokerage or calendar tabs, beyond the narrow read of a verification code or sign-in link
   (and, decided 2026-12-19, of the one confirmation a site emails to finish a delete we pressed: same reader, same
-  rules).
+  rules). Consent alone never opens Gmail: a code needs `email_codes`, a link `magic_links`, everywhere (drive and the
+  recipe step too); the magic-link reader is as strict as the code reader; Gmail is read only in the profile's own
+  account slot (decided 2026-12-21 security review).
 
 **Helper and extension**
 
 - The helper binds to localhost, requires pairing and its header, and rejects web origins. Drive never clicks
-  delete/revoke-like controls or creates a key outside the mint gate.
+  delete/revoke-like controls (trash, expire, archive and discard included) or creates a key outside the mint gate;
+  `rowclick --confirm` takes 3 to 80 characters, never ok/yes, and always asks; `keystand signin` reports only that it
+  landed. The popup has no "Get key": a key is made only through the helper (decided 2026-12-21 security review).
 - Chrome Web Store invariants: the extension fetches nothing but the helper on 127.0.0.1 (never a recipe or the feed),
   has no always-on content scripts, does nothing before the one consent, and its permissions match
   [docs/store-listing.md](docs/store-listing.md).

@@ -17,6 +17,12 @@ It also revokes and rotates the keys it made, on the same websites, when the use
 The extension does nothing on its own: every action starts from the user's local `keystand` command (or their AI agent
 running it) through the helper on `127.0.0.1`, or from a click in the extension's popup.
 
+> **Proposed change, not yet approved by the maintainer (2026-12-21, security review M1):** the popup no longer makes a
+> key (its "Get key" was removed; a key is made only through the helper). Proposed wording for the sentence above: "The
+> extension does nothing on its own: every key is made, checked or revoked from the user's local `keystand` command (or
+> their AI agent running it) through the helper on `127.0.0.1`; the extension's popup only answers approvals, pairs and
+> teaches a site." The Store text stays as submitted until the maintainer approves the new sentence.
+
 ## Permissions
 
 | Permission                                                                                          | Why                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Where in the code                                                                                                                                                                     |
@@ -93,12 +99,12 @@ disclosure in full, then the **Allow automation** button under it:
 > Automation includes signing in, signing up, and reading email codes to sign up. Reading emailed sign-in codes from
 > Gmail is part of the automation you agree to when you set it up: to take a sign-in code or link, or the one
 > confirmation a site emails to finish a delete Keystand pressed. Used once in the run; never stored, never sent
-> anywhere but that site. It reads only the pages a key you asked for needs, never a password. Keys go safely into your chosen vault. Your keys never come to us. Only anonymous
-> usage counts from the command-line tool, which you can turn off. While a key run is going, Chrome shows "Keystand
-> started debugging this browser". Keystand uses it to answer pop-up dialogs so a run never hangs. Everything can be
-> switched off from the CLI. By allowing automation you agree to the Terms of Service and the Privacy Policy (links to
-> keystand.dev/terms/ and keystand.dev/privacy/; the bundled `terms.html` and `privacy.html` stay in the package as
-> offline copies)
+> anywhere but that site. It reads only the pages a key you asked for needs, never a password. Keys go safely into your
+> chosen vault. Your keys never come to us. Only anonymous usage counts from the command-line tool, which you can turn
+> off. While a key run is going, Chrome shows "Keystand started debugging this browser". Keystand uses it to answer
+> pop-up dialogs so a run never hangs. Everything can be switched off from the CLI. By allowing automation you agree to
+> the Terms of Service and the Privacy Policy (links to keystand.dev/terms/ and keystand.dev/privacy/; the bundled
+> `terms.html` and `privacy.html` stay in the package as offline copies)
 
 **Step 4, the first-run tour** (`welcome.html`, `tour.js`; after pairing only): two cards, "Hear your agent talk"
 (`keystand tour deepgram`) and "Ask your agent about the weather" (`keystand tour weather`), each with a copy button,
@@ -111,19 +117,19 @@ nothing on the page is a key. The popup shows a one-line banner while the tour i
 
 Until it is clicked the extension takes no job, doesn't pair with (or even look for) the helper, handles no key, opens
 no page and never opens Gmail (`consented()` in `background.js`; `CONSENT_VERSION` `automation-4`). `automation-4`
-(2026-12-21, decided by the maintainer) adds the two sentences of the listing, word for word, as "Your Gmail":
-"Reading emailed sign-in codes from Gmail is part of the automation you agree to when you set it up: to take a sign-in
-code or link, or the one confirmation a site emails to finish a delete Keystand pressed. Used once in the run; never
-stored, never sent anywhere but that site." Every earlier agreement (`automation-1` to `automation-3`, the split
-`disclosure-1` plus a separate Gmail switch) no longer counts: the record is kept, the setup page and the popup say the
-agreement changed and ask once more, a job is refused with that reason, the helper refuses `get` and every job for that
-profile with reason `consent_renew` (instead of waiting), and `keystand doctor` warns "Consent needs renewing on the
-Keystand extension's page". `automation-3` (2026-12-17) added "You are 18 or older. When a site asks during sign-up,
-Keystand confirms that for you."; `automation-2` (2026-12-12) added the debugger-bar line. What automation may do
-afterwards is the CLI's `keystand settings` (`sign_in`, `sign_up`, `email_codes`, `magic_links`, ...). Once paired, the
-extension sends the record (`{version, at, termsVersion}`) to the helper's `POST /consent` (paired extension only),
-which keeps it in `~/.keystand/consents.json` with the Chrome profile from the pairing; `keystand doctor` shows it. The
-Privacy Policy (bundled) gives the details: what is read, the profile email, the debugger bar.
+(2026-12-21, decided by the maintainer) adds the two sentences of the listing, word for word, as "Your Gmail": "Reading
+emailed sign-in codes from Gmail is part of the automation you agree to when you set it up: to take a sign-in code or
+link, or the one confirmation a site emails to finish a delete Keystand pressed. Used once in the run; never stored,
+never sent anywhere but that site." Every earlier agreement (`automation-1` to `automation-3`, the split `disclosure-1`
+plus a separate Gmail switch) no longer counts: the record is kept, the setup page and the popup say the agreement
+changed and ask once more, a job is refused with that reason, the helper refuses `get` and every job for that profile
+with reason `consent_renew` (instead of waiting), and `keystand doctor` warns "Consent needs renewing on the Keystand
+extension's page". `automation-3` (2026-12-17) added "You are 18 or older. When a site asks during sign-up, Keystand
+confirms that for you."; `automation-2` (2026-12-12) added the debugger-bar line. What automation may do afterwards is
+the CLI's `keystand settings` (`sign_in`, `sign_up`, `email_codes`, `magic_links`, ...). Once paired, the extension
+sends the record (`{version, at, termsVersion}`) to the helper's `POST /consent` (paired extension only), which keeps it
+in `~/.keystand/consents.json` with the Chrome profile from the pairing; `keystand doctor` shows it. The Privacy Policy
+(bundled) gives the details: what is read, the profile email, the debugger bar.
 
 ## Security notes for the reviewer
 
