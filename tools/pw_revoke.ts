@@ -4,6 +4,8 @@
 // A key's revoke through Playwright for recipes that find the row by the key's name alone (revoke.rowText = "{label}"), so the key
 // itself is never needed. Without --yes nothing is clicked. For a recipe that needs the key's tail, use `keystand revoke`.
 import { type RevokeResult, runRevoke } from "../src/playwright/revoke.ts";
+import { revokeRow } from "../src/playwright/revoke_row.ts";
+import { loadEngineSource } from "../src/playwright/rows.ts";
 import { checkStatus } from "./pw_check.ts";
 import { connectExtension, endSession, launchFresh } from "./pw_connect.ts";
 
@@ -61,20 +63,55 @@ const s = dir ? await launchFresh(dir) : await connectExtension({
 });
 let r: RevokeResult | null = null;
 try {
-  // deno-lint-ignore no-explicit-any
-  r = await runRevoke(s.page as any, {
-    site,
-    domains: recipe.domains,
-    keysPage: recipe.keysPage,
-    loginPatterns: recipe.loginPatterns,
-    revoke: recipe.revoke,
-  }, {
-    label,
-    key,
-    approve: () => Promise.resolve(a.includes("--yes")),
-    // only with the key itself: what an expiry is proved by
-    ...(envFile && recipe.check ? { works: () => checkStatus(recipe, key) } : {}),
-  });
+  if (recipe.revoke.method === "auto") {
+    // method auto: the engine reads our row and picks its delete control (revoke_row.ts -> revoke_auto.ts), as the CLI does;
+    // runRevoke below knows only the named controls ("the recipe names no row button": notte, goldrush, 2026-12-22)
+    const engine = await loadEngineSource();
+    if (!engine) r = { status: "refused", reason: "this checkout has no extension/engine.js" } as RevokeResult;
+    else if (!a.includes("--yes")) {
+      r = { status: "needs-human", reason: "method auto presses the delete: pass --yes" } as RevokeResult;
+    } else {
+      const tail = (rt ?? "").match(/\{last(\d)\}/);
+      const rowText = (rt ?? "{label}").replaceAll("{label}", label).replace(
+        /\{last\d\}/,
+        tail ? key.slice(-Number(tail[1])) : "",
+      );
+      // deno-lint-ignore no-explicit-any
+      const out = await revokeRow(s.page as any, engine, {
+        url: recipe.keysPage,
+        domains: recipe.domains,
+        site,
+        rowText,
+        name: label,
+        method: "auto",
+        words: recipe.revoke.words ?? null,
+        verify: recipe.revoke.verify ?? null,
+      });
+      r = "error" in out
+        ? { status: out.errorInfo.kind === "needs-login" ? "needs-login" : "refused", reason: out.error } as RevokeResult
+        : out.revoked
+        ? { status: "revoked" } as RevokeResult
+        : {
+          status: out.alreadyGone ? "already-gone" : "refused",
+          reason: out.alreadyGone ? "no row looks like our key (already gone?)" : "not revoked",
+        } as RevokeResult;
+    }
+  } else {
+    // deno-lint-ignore no-explicit-any
+    r = await runRevoke(s.page as any, {
+      site,
+      domains: recipe.domains,
+      keysPage: recipe.keysPage,
+      loginPatterns: recipe.loginPatterns,
+      revoke: recipe.revoke,
+    }, {
+      label,
+      key,
+      approve: () => Promise.resolve(a.includes("--yes")),
+      // only with the key itself: what an expiry is proved by
+      ...(envFile && recipe.check ? { works: () => checkStatus(recipe, key) } : {}),
+    });
+  }
 } finally {
   await endSession(s, r?.status === "revoked" || !a.includes("--yes"), !dir && r?.status === "needs-login");
   if (dir) await Deno.remove(dir, { recursive: true }).catch(() => {});
