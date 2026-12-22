@@ -436,7 +436,7 @@ type DataResponse = {
  * ONE element is our key, by its whole name. `emptied()` is true only when every such address has answered again since
  * the last `again()`, 200, with that same list present and empty. No answer, an error, an error body, a list that still
  * holds anything: false. It only reads what the page fetched; it sends nothing. */
-function listData(page: unknown, domains: string[], name: string) {
+export function listData(page: unknown, domains: string[], name: string) {
   const p = page as {
     on?(ev: "response", fn: (r: DataResponse) => void): unknown;
     off?(ev: "response", fn: (r: DataResponse) => void): unknown;
@@ -1737,10 +1737,11 @@ const EMPTY_LIST_MORE_RE =
   /^[ \t]*(?:you have no|you don['’]t have any|no) (?!access to\b|permission)(?:[\w-]+ ){0,3}(?:api |access )?(?:keys?|tokens?)(?: (?:yet|found|to display|created|configured|exist|added(?: yet)?|available|here(?: yet)?|for this (?:organi[sz]ation|workspace|project|team|account)))?[.!]?(?:[ \t]+(?:click|create|generate|add)\b(?![^\n]*\b(?:error|fail\w*|unable|could ?n[o'’]t|try again|retry)\b)[^\n]*)?[ \t]*$/im;
 
 /** An empty keys table in the words of a data table or of a first-time page: "No results." (ElevenLabs, Voyage), "You
- * haven't created any API keys." Only a whole line, nothing of an error beside it, on the list's own address, and not
- * while anything is loading (goneLook). */
+ * haven't created any API keys.", "Your keys will appear here" (you.com, 2026-12-22: the list after its only key was
+ * deleted). Only a whole line, nothing of an error beside it, on the list's own address, and not while anything is
+ * loading (goneLook). */
 const EMPTY_TABLE_RE =
-  /^[ \t]*(?:no results?(?: found)?|nothing (?:here|to show|to display)(?: yet)?|(?:you (?:haven['’]t|have not) (?:created|added|generated|made) any|get started by (?:creating|adding|generating)(?: your (?:first|own))?(?: an?)?) (?:[\w-]+ ){0,2}(?:keys?|tokens?)(?: yet)?)[.!]?[ \t]*$/im;
+  /^[ \t]*(?:no results?(?: found)?|nothing (?:here|to show|to display)(?: yet)?|(?:you (?:haven['’]t|have not) (?:created|added|generated|made) any|get started by (?:creating|adding|generating)(?: your (?:first|own))?(?: an?)?) (?:[\w-]+ ){0,2}(?:keys?|tokens?)(?: yet)?|your (?:[\w-]+ ){0,2}(?:keys|tokens) will (?:appear|show up|be listed) here)[.!]?[ \t]*$/im;
 
 /** Our row (data-ks-row=n) shows `status` as the whole text of one shown element, and nowhere says Active. A menu button
  * the row keeps after the key has ended (Runway's "Options for <name>") is not evidence either way. */
