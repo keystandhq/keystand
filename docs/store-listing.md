@@ -12,10 +12,11 @@ with `extension/manifest.json`: `tests/consent.test.js` fails if a manifest perm
 
 As submitted in the Store (the Privacy practices tab):
 
-> Fetches API keys for you via secure, transparent open-source browser recipes.
+> Gets, revokes and rotates API keys for you, via secure, transparent open-source browser recipes run from the
+> Keystand app on your computer.
 
-Everything else the extension does serves that purpose: revoking and rotating the keys it made, when the user asks,
-and signing in on the way. It does nothing on its own: every key is made, checked or revoked from the user's local
+Revoking and rotating apply only to the keys it made, when the user asks; signing in on the way serves the same
+purpose (and is why `debugger` and `<all_urls>` fit it). It does nothing on its own: every key is made, checked or revoked from the user's local
 `keystand` command (or their AI agent running it) through the helper on `127.0.0.1`. The popup only answers
 approvals, pairs and teaches a site.
 
