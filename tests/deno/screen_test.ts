@@ -146,3 +146,20 @@ Deno.test("screens: payment is a card field, a card frame or a greyed create; pl
     true,
   );
 });
+
+Deno.test('screens: "Use Google" is a provider button (notte, 2026-12-22); "Use Google Drive" and "Use API key" are not', async () => {
+  const { focusOf, providersOf } = await import("../../src/playwright/screen.ts");
+  const at = { host: "console.example.test", path: "/signin" };
+  const names = (...lines: string[]) => providersOf(focusOf(parseLines(lines, at))).map((n) => n.name);
+  assertEquals(
+    names(
+      'heading "Sign in"',
+      '[1] button "Send magic link"',
+      '[2] button "Use Google"',
+      '[3] button "Use GitHub"',
+      '[4] button "Use Google Drive"',
+      '[5] button "Use API key"',
+    ),
+    ["Use Google", "Use GitHub"],
+  );
+});

@@ -54,7 +54,7 @@ export const MIN_CONF = 0.6;
 // ---------- words ----------
 export const PROVIDERS =
   /\b(google|github|gitlab|microsoft|apple|facebook|linkedin|slack|discord|bitbucket|okta|sso|saml)\b/i;
-const SIGN_WORDS = /\b(sign ?(in|up)|log ?in|continue|register|with)\b/i;
+const SIGN_WORDS = /\b(sign ?(in|up)|log ?in|continue|register|with)\b|^use \w+( account)?$/i;
 /** An icon-only provider button: the provider's name and nothing else. */
 const PROVIDER_ONLY = /^\W*(google|github|gitlab|microsoft|apple|sso)( logo| icon)?\W*$/i;
 const CAPTCHA =

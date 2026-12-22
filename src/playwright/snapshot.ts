@@ -618,7 +618,7 @@ export function collectDom(
   // tree has it. Listed as a button only when one of its names is a sign-in provider's whole ("Google", "Login with
   // Google", alt "Google logo"; io.net, 2026-12-20), so a sign-in page reads as one. Outside footer, nav and header.
   const PROV_A =
-    /^(((continue|sign ?in|log ?in|login|sign ?up|signup|register) )?(with|using|via) )?(google|github|gitlab|microsoft|apple)( account| logo| icon)?$/i;
+    /^((((continue|sign ?in|log ?in|login|sign ?up|signup|register) )?(with|using|via)|use) )?(google|github|gitlab|microsoft|apple)( account| logo| icon)?$/i;
   const provName = (el: Element): string => {
     const all = [
       (el as HTMLElement).innerText,

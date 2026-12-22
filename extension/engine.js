@@ -108,7 +108,7 @@ function looksLikeLogin() {
   // sit in an open shadow root; the provider control may be a div or span with a click handler; icon-font glyph names
   // inside a control ("login", "arrow_forward") are not part of its label.
   const SSO_D =
-    /^(continue|sign ?in|log ?in|login|sign ?up) (with|using|via) (google|github|gitlab|email|sso|microsoft|apple|azure|passkey)( account)?$/i;
+    /^((continue|sign ?in|log ?in|login|sign ?up) (with|using|via)|use) (google|github|gitlab|email|sso|microsoft|apple|azure|passkey)( account)?$/i;
   const ASK_D =
     /^(log ?in|sign ?in|login|sign ?up|create (an|your) account|welcome( back)?)\b|\b(log ?in|sign ?in|sign ?up) to\b/i;
   const NEXT_D =
@@ -3809,7 +3809,7 @@ function signInSignals() {
   return ctrls.some((b) => {
     const t = label(b);
     return /^(log ?in|sign ?in|login|signin|sign ?up|create (an |your )?account)$/i.test(t) ||
-      /^(continue|sign ?in|log ?in|sign ?up) (with|using|via) (google|github|gitlab|microsoft|apple|email|sso)\b/i.test(
+      /^(continue|sign ?in|log ?in|sign ?up) (with|using|via) (google|github|gitlab|microsoft|apple|email|sso)\b|^use (google|github|gitlab|microsoft|apple|sso)( account)?$/i.test(
         t,
       );
   });

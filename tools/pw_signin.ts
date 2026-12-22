@@ -274,7 +274,7 @@ export function tagBareProvider(arg: { providers: string[] }): { n: number; prov
     if (!/^[a-z]+$/.test(p)) continue;
     const name = p === "microsoft" ? "(microsoft|azure|outlook)" : p;
     const re = new RegExp(
-      `^(((continue|sign ?in|log ?in|login|sign ?up|signup|register) )?(with|using|via) )?${name}( account)?$`,
+      `^((((continue|sign ?in|log ?in|login|sign ?up|signup|register) )?(with|using|via)|use) )?${name}( account)?$`,
       "i",
     );
     const hits = cands.filter((e) => names(e).some((t) => re.test(t)));
@@ -298,7 +298,7 @@ export function offersProvider(
   if (!controls?.length || !ps.length) return false;
   const p = `(${ps.join("|")})`;
   const sign = "(continue|sign ?in|sign ?up|log ?in|login|signin|signup|register)";
-  const withIt = new RegExp(`\\b${sign} (with|using|via|through) ${p}\\b|\\b${p}( account)? ${sign}\\b`, "i");
+  const withIt = new RegExp(`\\b${sign} (with|using|via|through) ${p}\\b|\\b${p}( account)? ${sign}\\b|^use ${p}( account)?$`, "i");
   const bare = new RegExp(`^${p}$`, "i");
   return controls.some((c) => c.name.length <= 60 && (withIt.test(c.name) || (!c.link && bare.test(c.name))));
 }
@@ -309,7 +309,7 @@ export function offersProvider(
 const SSO_BADGE = "(?:last[ -]used|recently used|previously used|used last time|recent)";
 export const SSO_BUTTON_NAME = new RegExp(
   `^((google|github|microsoft) +)?([(\\[]?${SSO_BADGE}[)\\]]?(\\s*[,:\\-\u2013\u2014\u00b7|]\\s*|\\s+))?` +
-    `(continue|sign ?in|sign ?up|log ?in) with (google|github|microsoft)` +
+    `((continue|sign ?in|sign ?up|log ?in) with|use) (google|github|microsoft)` +
     `((\\s*[,:\\-\u2013\u2014\u00b7|]\\s*|\\s+|(?=[(\\[]))[(\\[]?${SSO_BADGE}[)\\]]?\\.?)?$`,
   "i",
 );
