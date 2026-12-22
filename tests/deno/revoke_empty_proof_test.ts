@@ -66,7 +66,11 @@ Deno.test("revoke proof: after the press, only the same address and list, 200 an
   assertEquals(await run([OURS], [{ data: [] }], { status: 500 }), false, "a failed answer");
   assertEquals(await run([OURS], [{ data: [] }], { url: "https://app.demo.test/api/other" }), false, "another address");
   assertEquals(await run([OURS], [new Error("not json")]), false, "an answer that is not JSON");
-  assertEquals(await run([OURS], [{ data: [{ id: "k_9", name: "someone else" }] }]), false, "a list that holds anything");
+  assertEquals(
+    await run([OURS], [{ data: [{ id: "k_9", name: "someone else" }] }]),
+    false,
+    "a list that holds anything",
+  );
 });
 
 Deno.test("revoke proof: an answer off the recipe's domains, or not the page's own GET, is never read", async () => {

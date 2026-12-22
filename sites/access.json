@@ -5273,6 +5273,26 @@
         }
       ]
     },
+    "youcom": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to Google in the paired Chrome. Not yet proven by a Keystand run."
+      ],
+      "checked": [
+        {
+          "by": "docs",
+          "date": "2026-12-22",
+          "result": "Google sign-in and a key made and deleted in a rehearsal run on a local recipe copy; no check URL yet; Keystand has not proven it"
+        }
+      ]
+    },
     "tavus": {
       "endToEnd": "after-setup",
       "signIn": [
