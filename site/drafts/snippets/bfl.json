@@ -1,6 +1,0 @@
-{
-  "site": "bfl",
-  "snippet": null,
-  "errors": null,
-  "why": "Docs show only POST generation requests and a polling_url; no cheap read-only endpoint documented."
-}

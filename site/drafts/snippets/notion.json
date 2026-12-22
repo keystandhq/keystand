@@ -1,6 +1,0 @@
-{
-  "site": "notion",
-  "snippet": null,
-  "errors": null,
-  "why": "GET /v1/users/me and the headers were on the fetched page, but its host (api.notion.com) was not, so I left it unverified."
-}

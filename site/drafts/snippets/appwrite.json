@@ -1,6 +1,0 @@
-{
-  "site": "appwrite",
-  "snippet": null,
-  "errors": null,
-  "why": "Fetched REST and Node SDK pages show only headers/setup and a table-rows endpoint needing database ids; no verified cheap list call."
-}

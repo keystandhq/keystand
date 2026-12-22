@@ -1,6 +1,0 @@
-{
-  "site": "replicate",
-  "snippet": null,
-  "errors": null,
-  "why": "The only token example on the fetched Replicate page creates a prediction (billable); no verified read-only call or error text found."
-}

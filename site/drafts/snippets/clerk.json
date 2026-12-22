@@ -1,6 +1,0 @@
-{
-  "site": "clerk",
-  "snippet": null,
-  "errors": null,
-  "why": "Backend API docs page returned 404; no verified call or auth header example fetched."
-}

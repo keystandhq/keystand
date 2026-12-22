@@ -1,6 +1,0 @@
-{
-  "site": "e2b",
-  "snippet": null,
-  "errors": null,
-  "why": "Docs quickstart does not state how the SDK reads E2B_API_KEY (only via .env loading); not verified."
-}

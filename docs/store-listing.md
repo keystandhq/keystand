@@ -4,24 +4,20 @@ Published: https://chromewebstore.google.com/detail/keystand/kjnfpkchlpgdimenlbm
 `kjnfpkchlpgdimenlbmpjmocgojcmlid`, public; `KEYSTAND_STORE_URL` in `src/cli/chromes.ts`; a paired extension with
 another id is a developer copy, loaded unpacked).
 
-What we submit for the Keystand extension (`extension/`, version 1.1.0): the single purpose, every permission with the
+What we submit for the Keystand extension (`extension/`, version 1.1.2): the single purpose, every permission with the
 code that uses it, the data-use answers, the reviewer test instructions and the listing text. Keep this file in step
 with `extension/manifest.json`: `tests/consent.test.js` fails if a manifest permission has no entry here.
 
 ## Single purpose
 
-Keystand gets API keys for the user from websites they are already signed in to, and hands each key to the Keystand
-helper running on the user's own computer, which saves it where the user chose (their vault, keychain or `.env` file).
-It also revokes and rotates the keys it made, on the same websites, when the user asks.
+As submitted in the Store (the Privacy practices tab):
 
-The extension does nothing on its own: every action starts from the user's local `keystand` command (or their AI agent
-running it) through the helper on `127.0.0.1`, or from a click in the extension's popup.
+> Fetches API keys for you via secure, transparent open-source browser recipes.
 
-> **Proposed change, not yet approved by the maintainer (2026-12-21, security review M1):** the popup no longer makes a
-> key (its "Get key" was removed; a key is made only through the helper). Proposed wording for the sentence above: "The
-> extension does nothing on its own: every key is made, checked or revoked from the user's local `keystand` command (or
-> their AI agent running it) through the helper on `127.0.0.1`; the extension's popup only answers approvals, pairs and
-> teaches a site." The Store text stays as submitted until the maintainer approves the new sentence.
+Everything else the extension does serves that purpose: revoking and rotating the keys it made, when the user asks,
+and signing in on the way. It does nothing on its own: every key is made, checked or revoked from the user's local
+`keystand` command (or their AI agent running it) through the helper on `127.0.0.1`. The popup only answers
+approvals, pairs and teaches a site.
 
 ## Permissions
 
