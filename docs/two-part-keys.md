@@ -92,4 +92,5 @@ text, row ids, a list URL, and the site key id if it is the same string.
 two-part recipe for engine 15 and later, and an installed copy older than engine 15 never takes one (it never runs it as
 a one-value recipe). The Keystand extension path refuses a two-part recipe before queueing a job (Playwright only).
 
-A new recipe's check host is added to `CHECK_HOSTS` when the recipe lands in the locked recipes commit.
+A new recipe's check host is added to `CHECK_HOSTS` when the recipe lands in the locked recipes commit, or one release
+ahead of it through `CHECK_HOSTS_AHEAD` (src/permissions.ts) so the recipe can be proven on a published version.

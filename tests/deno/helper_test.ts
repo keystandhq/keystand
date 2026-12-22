@@ -5,7 +5,7 @@ import { assert, assertEquals } from "./_assert.ts";
 import { allowTestRoots, fakeTools, ROOT } from "./_helpers.ts";
 import { sha256, startHelper } from "../../src/helper/server.ts";
 import { pullFeed } from "../../src/helper/feedpull.ts";
-import { CHECK_HOSTS } from "../../src/permissions.ts";
+import { CHECK_HOSTS, CHECK_HOSTS_AHEAD } from "../../src/permissions.ts";
 import { canonical, recipeHash } from "../../src/core/pyjson.ts";
 import { fillProblem } from "../../src/core/fillrules.ts";
 import { sensitiveHost } from "../../src/core/sensitive.ts";
@@ -765,7 +765,29 @@ Deno.test("CHECK_HOSTS (baked into the helper) = the static hosts of first-party
       hosts.add(new URL(r.check.url).hostname);
     }
   }
+  // a host baked ahead of its recipe stays only while that recipe is not in the locked recipes commit
+  for (const [site, host] of Object.entries(CHECK_HOSTS_AHEAD)) {
+    let published = false;
+    try {
+      await Deno.stat(`${ROOT}/recipes/${site}.json`);
+      published = true;
+    } catch { /* not in recipes/ yet */ }
+    assert(!published, `${site} is in recipes/ now: drop it from CHECK_HOSTS_AHEAD (its own check host stays baked)`);
+    hosts.add(host);
+  }
   assertEquals([...CHECK_HOSTS].sort(), [...hosts].sort());
+});
+
+Deno.test("CHECK_HOSTS_AHEAD: the 2026-12-22 handoff recipes' check hosts are baked; youcom has no check to bake", () => {
+  assertEquals(CHECK_HOSTS_AHEAD, {
+    cometapi: "api.cometapi.com",
+    courier: "api.courier.com",
+    goldrush: "api.covalenthq.com",
+    notte: "api.notte.cc",
+    nscale: "inference.api.nscale.com",
+  });
+  for (const h of Object.values(CHECK_HOSTS_AHEAD)) assert(CHECK_HOSTS.includes(h), h);
+  assert(!("youcom" in CHECK_HOSTS_AHEAD));
 });
 
 Deno.test("fill rules and sensitive hosts (helper side)", () => {

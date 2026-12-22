@@ -188,11 +188,13 @@ function flagsOf(flags: string[]): Obj {
 async function permissionsSection(root: string, A: Obj, recipeCheckHosts: Set<string>, R: Ctx): Promise<Obj> {
   const P = await import(`file://${root}/src/permissions.ts`);
   const fixed = new Set<string>(A.netFixed ?? []);
+  // hosts baked one release ahead of their recipe (src/permissions.ts CHECK_HOSTS_AHEAD; helper_test.ts keeps it honest)
+  const ahead = new Set<string>(Object.values((P.CHECK_HOSTS_AHEAD ?? {}) as Record<string, string>));
   const out: Obj = {};
   for (const [name, prof] of Object.entries(P.PROFILES as Record<string, { flags: string[]; why: string }>)) {
     const f = flagsOf(prof.flags);
     const net: string[] = Array.isArray(f["--allow-net"]) ? f["--allow-net"] : [];
-    const unknown = net.filter((h) => !fixed.has(h) && !recipeCheckHosts.has(h));
+    const unknown = net.filter((h) => !fixed.has(h) && !recipeCheckHosts.has(h) && !ahead.has(h));
     for (const h of unknown) {
       R.fail(
         "permissions",

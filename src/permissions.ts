@@ -25,9 +25,27 @@ export const PHASE1: Profile = {
 export const FEED_HOST = "recipes.keystand.dev";
 export const NEXT_PORT = 8798; // keystand's helper
 export const HELPER_NEXT = `127.0.0.1:${NEXT_PORT}`;
-/** The host of every first-party recipe's check.url (tests/deno/helper_test.ts fails when recipes/ drifts). A
- * recipe whose check host isn't here is checked by the extension (a `check` job), never by the helper. */
+/** Check hosts baked one release AHEAD of their recipe reaching the locked recipes commit, by recipe id. A recipe
+ * can only be proven on the published version (CLAUDE.md section 3) if its check host is already in that release, so a
+ * host may ride here while its recipe is still on a keystand-recipes branch. tests/deno/helper_test.ts fails once the
+ * recipe is in recipes/ (move the host to the plain list) and every host here must also be in CHECK_HOSTS. */
+export const CHECK_HOSTS_AHEAD: Readonly<Record<string, string>> = {
+  cometapi: "api.cometapi.com", // keystand-recipes fix-handoff-1222 (a0af088)
+  courier: "api.courier.com", // keystand-recipes fix-handoff-1222 (a0af088)
+  goldrush: "api.covalenthq.com", // keystand-recipes fix-handoff-1222 (a0af088)
+  notte: "api.notte.cc", // the 2026-12-22 handoff copy (not on a recipes branch yet)
+  nscale: "inference.api.nscale.com", // keystand-recipes fix-handoff-1222 (a0af088)
+};
+
+/** The host of every first-party recipe's check.url (tests/deno/helper_test.ts fails when recipes/ drifts), plus
+ * CHECK_HOSTS_AHEAD. A recipe whose check host isn't here is checked by the extension (a `check` job), never by the
+ * helper. */
 export const CHECK_HOSTS: readonly string[] = [
+  "api.cometapi.com",
+  "api.courier.com",
+  "api.covalenthq.com",
+  "api.notte.cc",
+  "inference.api.nscale.com",
   "api.onkernel.com",
   "tavusapi.com",
   "dovetail.com",
