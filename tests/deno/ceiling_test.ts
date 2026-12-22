@@ -47,6 +47,12 @@ Deno.test("ceiling: a registry site keeps only declared domains under the regist
   });
 });
 
+Deno.test("ceiling: youcom is a registry site (you.com and its API host ydc-index.io, nothing else)", () => {
+  assertEquals(effectiveDomains("youcom", ["you.com", "ydc-index.io", "evil.example"]), ["you.com", "ydc-index.io"]);
+  assertEquals(effectiveDomains("youcom", ["evil.example"]), ["you.com", "ydc-index.io"]);
+  assertEquals(unlistedFeedProblem("youcom", ["you.com"]), null, "a feed recipe for youcom has a ceiling now");
+});
+
 Deno.test("ceiling: multi-tenant roots match only themselves (and the extension has the same list)", async () => {
   assertEquals(urlOn("https://evil.up.railway.app/x", ["railway.app"]), false);
   assertEquals(urlOn("https://attacker.atlassian.net/x", ["atlassian.net"]), false);
