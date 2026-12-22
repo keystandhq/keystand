@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://keystand.dev/schema/plan.v1.schema.json",
+  "title": "keystand plan --json (keystand.plan/1)",
+  "description": "Which sites Keystand can do end to end and what the human must do first (src/cli/plan.ts). Never holds a key value.",
+  "type": "object",
+  "required": ["schema", "status", "startNow", "summary", "profile", "helper", "accessFile", "sites", "beforeYouStart"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "keystand.plan/1" },
+    "status": {
+      "description": "ok: every site ready, nothing blocking (exit 0). partly_ready: startNow can be got now, the rest wait for the human (exit 0). needs_human: none can start without the human (exit 2).",
+      "enum": ["ok", "partly_ready", "needs_human"]
+    },
+    "startNow": {
+      "description": "The ready sites no blocking checklist item holds back: an agent can get these now.",
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "summary": {
+      "type": "object",
+      "required": ["total", "ready", "youFirst", "cant", "notLearned", "text"],
+      "additionalProperties": false,
+      "properties": {
+        "total": { "type": "integer", "minimum": 0 },
+        "ready": { "type": "integer", "minimum": 0 },
+        "youFirst": { "type": "integer", "minimum": 0 },
+        "cant": { "type": "integer", "minimum": 0 },
+        "notLearned": { "type": "integer", "minimum": 0 },
+        "text": { "type": "string" }
+      }
+    },
+    "profile": { "type": ["string", "null"] },
+    "helper": {
+      "type": "object",
+      "required": ["running", "connected"],
+      "additionalProperties": false,
+      "properties": {
+        "running": { "type": "boolean" },
+        "connected": { "type": "array", "items": { "type": "string" } },
+        "engines": { "type": "object", "additionalProperties": { "type": ["integer", "null"] } }
+      }
+    },
+    "accessFile": { "enum": ["repo", "bundled", "none"] },
+    "sites": { "type": "array", "items": { "$ref": "#/$defs/site" } },
+    "project": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vars", "unrecognised"],
+      "properties": {
+        "vars": { "type": "array", "items": { "type": "string" } },
+        "unrecognised": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "beforeYouStart": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "text", "sites", "blocking"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "text": { "type": "string" },
+          "sites": { "type": "array", "items": { "type": "string" } },
+          "blocking": { "type": "boolean" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "strings": { "type": "array", "items": { "type": "string" } },
+    "site": {
+      "type": "object",
+      "required": [
+        "input",
+        "site",
+        "group",
+        "how",
+        "steps",
+        "reasons",
+        "notes",
+        "mints",
+        "noAccountSeen",
+        "recipe",
+        "reuse",
+        "access",
+        "profile",
+        "route"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "input": { "type": "string" },
+        "site": { "type": ["string", "null"] },
+        "group": { "enum": ["ready", "you_first", "cant", "not_learned"] },
+        "how": { "type": ["string", "null"] },
+        "steps": { "$ref": "#/$defs/strings" },
+        "reasons": { "$ref": "#/$defs/strings" },
+        "notes": { "$ref": "#/$defs/strings" },
+        "mints": { "type": "boolean" },
+        "noAccountSeen": { "type": "boolean" },
+        "recipe": {
+          "type": "object",
+          "required": ["found", "level", "source", "minEngine"],
+          "additionalProperties": false,
+          "properties": {
+            "found": { "type": "boolean" },
+            "level": { "type": ["string", "null"] },
+            "source": { "type": ["string", "null"] },
+            "minEngine": { "type": ["integer", "null"] }
+          }
+        },
+        "reuse": {
+          "type": ["object", "null"],
+          "required": ["key_id", "label"],
+          "additionalProperties": false,
+          "properties": { "key_id": { "type": "string" }, "label": { "type": ["string", "null"] } }
+        },
+        "access": {
+          "type": ["object", "null"],
+          "required": ["endToEnd", "signIn", "signUp", "blockers", "humanSteps", "checked"],
+          "additionalProperties": false,
+          "properties": {
+            "endToEnd": { "enum": ["yes", "after-setup", "no"] },
+            "signIn": { "$ref": "#/$defs/strings" },
+            "signUp": { "$ref": "#/$defs/strings" },
+            "blockers": { "$ref": "#/$defs/strings" },
+            "humanSteps": { "$ref": "#/$defs/strings" },
+            "checked": {
+              "type": ["object", "null"],
+              "required": ["by", "date"],
+              "additionalProperties": false,
+              "properties": { "by": { "type": "string" }, "date": { "type": "string" } }
+            }
+          }
+        },
+        "profile": { "type": ["string", "null"] },
+        "route": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

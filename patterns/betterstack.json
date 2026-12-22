@@ -1,0 +1,54 @@
+{
+  "format": 1,
+  "site": "betterstack",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "keyTypes": [
+    {
+      "id": "betterstack.global",
+      "site": "betterstack",
+      "displayName": "Better Stack Global API token",
+      "secret": true,
+      "regex": "[A-Za-z0-9]{24}",
+      "prefixes": [],
+      "length": {
+        "min": 24,
+        "max": 24
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "needsContext": "no prefix; env var only",
+      "envVars": [
+        "BETTERSTACK_API_TOKEN"
+      ],
+      "brief": "briefs/betterstack.json",
+      "recipe": "recipes/betterstack.json",
+      "display": {
+        "shape": "HEAD_TAIL",
+        "maskChar": "•",
+        "head": 3,
+        "tail": 3,
+        "confidence": "verified-live",
+        "note": "Masked as 3 head + 8 bullets + 3 tail on /settings/global-api-tokens; full 24-char alnum value sits in the row input."
+      },
+      "shownOnce": false,
+      "listApi": null,
+      "regexFrom": "live observation on /settings/global-api-tokens (24 alnum chars, no hyphens/underscores)",
+      "confidence": "live",
+      "sources": [
+        {
+          "kind": "live",
+          "url": "https://betterstack.com/settings/global-api-tokens",
+          "checked": "2026-12-15",
+          "note": "Observed 24-character mixed-case alphanumeric tokens in the row input value."
+        }
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 24
+          }
+        ]
+      }
+    }
+  ]
+}

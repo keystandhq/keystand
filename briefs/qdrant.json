@@ -1,0 +1,66 @@
+{
+  "format": "keystand.brief/1",
+  "site": "qdrant",
+  "name": "Qdrant",
+  "updated": "2026-12-09",
+  "domains": {
+    "value": {
+      "official": [
+        "qdrant.io",
+        "cloud.qdrant.io",
+        "api.qdrant.io"
+      ]
+    },
+    "source": "https://cloud.qdrant.io/",
+    "fetchedAt": "2026-12-09",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-09"
+    }
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://cloud.qdrant.io/",
+      "loginUrl": "https://cloud.qdrant.io/login"
+    },
+    "source": "https://cloud.qdrant.io/",
+    "fetchedAt": "2026-12-09",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-09"
+    },
+    "note": "Cluster Dashboard -> API Keys tab -> Create API Key -> reveals secret token in dialog input."
+  },
+  "keyFormat": {
+    "value": {
+      "prefix": null,
+      "note": "Secret API key"
+    },
+    "source": "https://qdrant.tech/documentation/cloud/authentication/",
+    "fetchedAt": "2026-12-09",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-09"
+    }
+  },
+  "envVars": {
+    "value": {
+      "primary": "QDRANT_API_KEY"
+    },
+    "source": "https://qdrant.tech/documentation/cloud/authentication/",
+    "fetchedAt": "2026-12-09",
+    "confidence": "docs"
+  },
+  "check": {
+    "value": {
+      "url": "https://api.qdrant.io/api/v1/accounts",
+      "method": "GET",
+      "header": "api-key",
+      "value": "{key}"
+    },
+    "source": "https://qdrant.tech/documentation/cloud/authentication/",
+    "fetchedAt": "2026-12-09",
+    "confidence": "docs",
+    "note": "GET /api/v1/accounts with api-key header; returns 401 on bogus token"
+  }
+}

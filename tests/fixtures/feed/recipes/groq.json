@@ -1,0 +1,84 @@
+{
+  "site": "groq",
+  "domains": [
+    "groq.com"
+  ],
+  "envVar": "GROQ_API_KEY",
+  "startUrl": "https://console.groq.com/keys",
+  "keysPage": "https://console.groq.com/keys",
+  "loginPatterns": [
+    "/login",
+    "/signin",
+    "/sign-in",
+    "/signup",
+    "/sign-up",
+    "/auth",
+    "accounts.google.com",
+    "console.groq.com/login"
+  ],
+  "steps": [
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create API Key"
+    },
+    {
+      "action": "fill",
+      "selector": "input[name=\"keyName\"]",
+      "value": "{label}"
+    },
+    {
+      "action": "click",
+      "selector": "button[role=\"combobox\"]",
+      "text": null,
+      "note": "Expiration select trigger (shows 'No expiration'). Re-clicked until its options list ([role=listbox]) appears (engine 3 expect); needs a live canary.",
+      "expect": "[role=listbox]"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "30 days",
+      "note": "Option reads '30 days (<date>)'; substring match. expect: the select has closed again (the option was taken) before Submit.",
+      "expect": "button[role=\"combobox\"][data-state=\"closed\"]"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Submit",
+      "mints": true
+    },
+    {
+      "action": "readKey",
+      "prefix": "gsk_",
+      "selector": null
+    }
+  ],
+  "check": {
+    "url": "https://api.groq.com/openai/v1/models",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "bogus key returned 401 via curl"
+  },
+  "revoke": {
+    "rowButton": null,
+    "rowButtonSelector": "[data-testid=\"delete-button\"]",
+    "menuItem": null,
+    "nativeConfirm": null,
+    "confirmButton": "Revoke Key",
+    "note": "Row has an icon-only delete button (data-testid=delete-button; found via rowButtonSelector). Confirm dialog 'Revoke API Key' names the key; button 'Revoke Key'. Rows show gsk_ + ... + last 4 (strong mask match)."
+  },
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-05T00:00:00Z",
+  "verified": {
+    "level": "lifecycle",
+    "at": "2026-12-05",
+    "notes": "Live 2026-12-05 through Keyrack: Google sign-in (account chooser > consent) created the account; Create API Key > name > expiration select (30 days; first live mint ended up 'Never' because the select click raced, so the trigger step now uses selector+expect; canary replay passes up to mint, final state not re-minted) > Submit; gsk_ key read from screen; check valid by curl (200, bogus 401) but helper check reports unauthorised because Groq's Cloudflare returns 403 to the Python-urllib User-Agent; matched strong by gsk_...last4; revoked via row delete icon (data-testid=delete-button) > 'Revoke Key'; row gone. | Engine 7 live re-run 2026-12-05: full automated cycle; check valid via helper now; row showed expiry 1/4/2027 (30 days applied); match strong; revoke ok."
+  },
+  "docs": [
+    "https://console.groq.com/docs/quickstart"
+  ],
+  "expiry": {
+    "days": 30,
+    "note": "Select offers No expiration, 7, 30, 60, 90 days, Custom."
+  }
+}

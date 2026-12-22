@@ -1,0 +1,89 @@
+{
+  "format": "keystand.page/1",
+  "site": "trigger-dev",
+  "name": "Trigger.dev",
+  "category": "devtools",
+  "what": "Trigger.dev is an open source platform for running background jobs and durable AI agents in TypeScript without timeouts.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Standard serverless functions time out quickly, making long-running background tasks and AI agent loops painful to manage. Trigger.dev fixes that by running durable TypeScript workflows without execution timeouts or worker infrastructure to maintain.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Keystand handles the rest: run `keystand get trigger-dev` in your terminal to open the dashboard, create the key, and save it to your local environment file without exposing it to your AI agent."
+    ],
+    "sources": [
+      "https://trigger.dev/pricing",
+      "https://trigger.dev/docs/documentation/concepts/api-keys"
+    ],
+    "fetchedAt": "2026-12-08"
+  },
+  "ideas": {
+    "value": [
+      "A durable chat agent that pauses execution for human approval before invoking tools.",
+      "A scheduled workflow that processes incoming webhooks and retries failed jobs automatically.",
+      "A Slack support agent that runs multi-turn conversations without timing out."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-08"
+  },
+  "snippet": {
+    "value": {
+      "lang": "javascript",
+      "label": "List your recent runs",
+      "code": "import { configure, runs } from \"@trigger.dev/sdk\";\n\nconfigure({ accessToken: process.env.TRIGGER_API_KEY });\n\nconst completed = await runs.list({ limit: 10, status: [\"COMPLETED\"] });\nconsole.log(completed);"
+    },
+    "source": "https://trigger.dev/docs/management/overview",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "free": "$5 of monthly compute credits and 20 concurrent runs, with no credit card required.",
+      "cardRequired": false,
+      "paidWhen": "Once you use up the $5 in monthly credits or need more than 20 concurrent runs.",
+      "paidFrom": "$10/month",
+      "summary": "$5 in free monthly compute credits with no card required, and paid plans start at $10/month."
+    },
+    "source": "https://trigger.dev/pricing",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Trigger.dev API free?",
+      "a": "Yes. Trigger.dev offers a free plan with $5 in monthly compute credits and 20 concurrent runs, with no credit card required."
+    },
+    {
+      "q": "How much does the Trigger.dev API cost?",
+      "a": "Paid plans start at $10/month on the Hobby plan with $10 in monthly credits included. Beyond your included credits, Trigger.dev bills at compute usage rates."
+    },
+    {
+      "q": "How long does it take to get a Trigger.dev API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get trigger-dev`."
+    }
+  ],
+  "seo": {
+    "title": "Trigger.dev API key: free tier, pricing and how to get one",
+    "description": "Trigger.dev has a free tier with $5 in monthly credits. Paid plans start at $10/month. Get your API key with one command: keystand get trigger-dev.",
+    "h1": "Trigger.dev API key"
+  },
+  "steps": {
+    "value": [
+      "Go to the [API keys page](https://cloud.trigger.dev/).",
+      "Click **Generate new key**.",
+      "Enter a name for the key.",
+      "Click **Generate** to create the key.",
+      "Copy the key."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-08",
+    "confidence": "recipe"
+  },
+  "related": [
+    "clerk",
+    "resend",
+    "supabase",
+    "vercel"
+  ],
+  "review": "approved"
+}

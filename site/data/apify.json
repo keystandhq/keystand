@@ -1,0 +1,99 @@
+{
+  "format": "keystand.page/1",
+  "site": "apify",
+  "name": "Apify",
+  "category": "devtools",
+  "what": "Apify is a cloud platform for running web scrapers, crawlers, and automation tools called Actors.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Apify runs web scrapers, crawlers, and automation jobs in the cloud through ready-made programs called Actors. Instead of managing browser fleets and rotating proxies yourself, you trigger an Actor through the API and get clean structured data back.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. When you need the credential, `keystand get apify` opens your browser, mints the key, and saves it straight to your environment file so your AI agent never sees it."
+    ],
+    "sources": [
+      "https://apify.com/pricing"
+    ],
+    "fetchedAt": "2026-12-08"
+  },
+  "ideas": {
+    "value": [
+      "Scrape search results or social media pages on a schedule and store them in a dataset.",
+      "Crawl documentation sites to collect clean data for AI models.",
+      "Monitor e-commerce product listings and prices across the web."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-08"
+  },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "Get your account",
+      "code": "curl -H \"Authorization: Bearer $APIFY_API_TOKEN\" https://api.apify.com/v2/users/me"
+    },
+    "source": "https://docs.apify.com/api/v2/users-me-get",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "free": "$5 of free usage every month, with no credit card required.",
+      "cardRequired": false,
+      "paidWhen": "When you need more than $5 of monthly usage or want pay as you go.",
+      "paidFrom": "$19/month",
+      "summary": "Apify gives you $5 of free usage every month with no credit card required, and paid plans start at $19 a month."
+    },
+    "source": "https://apify.com/pricing",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Apify API free?",
+      "a": "Apify has a free plan that includes $5 of usage every month with no credit card required. Once you use that prepaid allowance, platform access pauses until the next monthly billing cycle."
+    },
+    {
+      "q": "How much does the Apify API cost?",
+      "a": "Paid plans start at $19 a month for the Starter plan, which includes $19 worth of usage and pay as you go."
+    },
+    {
+      "q": "How long does it take to get an Apify API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get apify`."
+    }
+  ],
+  "seo": {
+    "title": "Apify API key: free tier, pricing and how to get one",
+    "description": "Apify has a free tier with $5 monthly usage. Paid plans start at $19 a month. Get your API key in one command with keystand get apify.",
+    "h1": "Apify API key"
+  },
+  "steps": {
+    "value": [
+      "Go to [Settings > Integrations](https://console.apify.com/settings/integrations).",
+      "Click **Create a new token**.",
+      "Enter a name for the token.",
+      "Click **Create**.",
+      "Copy the token."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-08",
+    "confidence": "recipe"
+  },
+  "related": [
+    "firecrawl",
+    "spider",
+    "webshare"
+  ],
+  "review": "approved",
+  "errors": {
+    "value": [
+      {
+        "when": "missing",
+        "sdk": "HTTP 401 token-not-provided",
+        "text": "Authentication token was not provided"
+      }
+    ],
+    "source": "https://docs.apify.com/api/v2",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  }
+}

@@ -1,0 +1,67 @@
+{
+  "format": "keystand.brief/1",
+  "site": "railway",
+  "name": "Railway",
+  "updated": "2026-12-08",
+  "domains": {
+    "value": {
+      "official": [
+        "railway.com",
+        "railway.app",
+        "backboard.railway.app"
+      ]
+    },
+    "source": "https://railway.com/account/tokens",
+    "fetchedAt": "2026-12-08",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-08"
+    }
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://railway.com/account/tokens",
+      "loginUrl": "https://railway.com/login"
+    },
+    "source": "https://railway.com/account/tokens",
+    "fetchedAt": "2026-12-08",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-08"
+    },
+    "note": "Account Settings -> Tokens. Enter token name -> Create -> reveals rlwy_acct_ token once."
+  },
+  "keyFormat": {
+    "value": {
+      "prefix": "rlwy_",
+      "note": "Personal/Account token prefixed with rlwy_acct_"
+    },
+    "source": "https://docs.railway.com/reference/public-api",
+    "fetchedAt": "2026-12-08",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-08"
+    }
+  },
+  "envVars": {
+    "value": {
+      "primary": "RAILWAY_TOKEN"
+    },
+    "source": "https://docs.railway.com/reference/public-api",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "check": {
+    "value": {
+      "url": "https://backboard.railway.app/graphql/v2",
+      "method": "POST",
+      "header": "Authorization",
+      "value": "Bearer {key}",
+      "body": "{\"query\":\"query { me { id } }\"}"
+    },
+    "source": "https://docs.railway.com/reference/public-api",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs",
+    "note": "POST GraphQL query { me { id } } with Bearer token"
+  }
+}

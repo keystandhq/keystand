@@ -1,0 +1,77 @@
+{
+  "format": "keystand.page/1",
+  "site": "mixedbread",
+  "name": "Mixedbread",
+  "category": "search",
+  "what": "Mixedbread is a multimodal search API for querying PDFs, images, documents, code, and videos with natural language.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Mixedbread handles the messy part of search: upload PDFs, images, documents, code, or videos to a store and query them in plain language. There are no embedding models or vector databases to manage, and search works across 188 supported languages.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account and handle any paid plan. Once you are signed in, keystand get mixedbread creates the key in your browser and saves it to MIXEDBREAD_API_KEY so your AI agent never sees it."
+    ],
+    "sources": [
+      "https://www.mixedbread.com/docs"
+    ],
+    "fetchedAt": "2026-12-17"
+  },
+  "ideas": {
+    "value": [
+      "Build a natural-language search tool over a folder of PDFs, Word documents, and slide decks.",
+      "Index a codebase and its design screenshots in a Mixedbread store so teammates can search both with plain questions.",
+      "Create a multilingual help-center search that lets users ask questions in English and surface matching documents in other languages."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-17"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": null,
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Mixedbread API free?",
+      "a": "We could not verify current free-tier details from Mixedbread's pricing page. Check Mixedbread's official pricing page for current free allowances and limits before you start."
+    },
+    {
+      "q": "How much does the Mixedbread API cost?",
+      "a": "We did not have a verified pricing page to pull current rates from. Check Mixedbread's official pricing page for up-to-date plan prices and usage costs."
+    },
+    {
+      "q": "How long does it take to get a Mixedbread API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get mixedbread`."
+    }
+  ],
+  "seo": {
+    "title": "Mixedbread API key: is it free? Pricing and how to get one",
+    "description": "How to get a Mixedbread API key in the dashboard or with one Keystand command, plus where to check current pricing and plan limits.",
+    "h1": "Mixedbread API key"
+  },
+  "steps": {
+    "value": [
+      "Open the [Mixedbread dashboard](https://www.platform.mixedbread.com/), sign in, and click **Continue**.",
+      "Open **API Keys** from the sidebar.",
+      "Click **Create Key** and enter a name for the key.",
+      "Click **Create** to generate the key.",
+      "Copy the key right away (it is shown only once) and save it as MIXEDBREAD_API_KEY."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-17",
+    "confidence": "recipe"
+  },
+  "related": [
+    "voyage",
+    "cohere",
+    "algolia"
+  ],
+  "review": "approved"
+}

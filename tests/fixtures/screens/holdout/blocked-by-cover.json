@@ -1,0 +1,65 @@
+{
+  "kind": "blocked-by-cover",
+  "variants": [
+    {
+      "name": "What's new announcement over the dashboard",
+      "host": "dashboard.example.test",
+      "path": "/overview",
+      "lines": [
+        "sign cover",
+        "[1] link \"Overview\"",
+        "[2] link \"Projects\"",
+        "[3] link \"API Keys\"",
+        "[4] link \"Logs\"",
+        "[5] link \"Settings\"",
+        "[6] button \"Sam Example\"",
+        "heading \"Overview\"",
+        "heading \"What's new: streaming responses\" (dialog)",
+        "text \"Responses can now be streamed token by token. Update your SDK to version 3 to try it.\"",
+        "[7] link \"Read the changelog\" (dialog \"What's new: streaming responses\")",
+        "[8] button \"Got it\" (dialog \"What's new: streaming responses\")",
+        "[9] button \"Close\" (dialog \"What's new: streaming responses\")"
+      ]
+    },
+    {
+      "name": "Product tour first step over the playground",
+      "host": "app.example.test",
+      "path": "/playground",
+      "lines": [
+        "sign cover",
+        "[1] link \"Playground\"",
+        "[2] link \"Agents\"",
+        "[3] link \"Keys\"",
+        "[4] link \"Docs\"",
+        "heading \"Playground\"",
+        "[5] combobox \"Model\" filled",
+        "[6] textbox \"Enter a prompt\" empty",
+        "[7] button \"Run\" disabled",
+        "heading \"Take a quick tour\" (dialog)",
+        "text \"See how to test prompts, compare models and export code. 1 of 4\"",
+        "[8] button \"Skip tour\" (dialog)",
+        "[9] button \"Next\" (dialog)"
+      ]
+    },
+    {
+      "name": "Upgrade nudge with a close button over the keys page",
+      "host": "console.example.test",
+      "path": "/api-keys",
+      "lines": [
+        "sign cover",
+        "[1] link \"Home\"",
+        "[2] link \"API Keys\"",
+        "[3] link \"Usage\"",
+        "[4] link \"Plans\"",
+        "heading \"API Keys\"",
+        "[5] button \"Create new key\"",
+        "row \"default <masked> Created Dec 2, 2026\"",
+        "heading \"Unlock higher rate limits\" (dialog)",
+        "text \"Upgrade to Pro for 10x the requests per minute and priority support.\"",
+        "[6] button \"See plans\" (dialog \"Unlock higher rate limits\")",
+        "[7] button \"Maybe later\" (dialog \"Unlock higher rate limits\")",
+        "[8] button \"Close\" (dialog \"Unlock higher rate limits\")"
+      ]
+    }
+  ]
+}

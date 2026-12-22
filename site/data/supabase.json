@@ -1,0 +1,90 @@
+{
+  "format": "keystand.page/1",
+  "site": "supabase",
+  "name": "Supabase",
+  "category": "database",
+  "what": "A hosted Postgres platform pairing dedicated databases with user authentication, file storage, and instant APIs.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Supabase turns Postgres into a full backend: each project gets a dedicated database paired with user authentication, file storage, and instant APIs. The free plan gives hobby projects room to run, though inactive projects pause after 1 week. The Pro plan starts from $25/month when you need more room to grow.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Once you are logged in, running `keystand get supabase` opens your browser, creates the access token, and saves SUPABASE_ACCESS_TOKEN straight to your .env file so your AI agent never sees it."
+    ],
+    "sources": [
+      "https://supabase.com/pricing",
+      "https://supabase.com/docs/guides/platform/personal-access-tokens"
+    ],
+    "fetchedAt": "2026-12-08"
+  },
+  "ideas": {
+    "value": [
+      "A customer portal with user authentication, database tables, and access controls.",
+      "A file management service using storage buckets with user logins.",
+      "A real-time dashboard that syncs live database changes across users."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-08"
+  },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "List your projects",
+      "code": "curl https://api.supabase.com/v1/projects \\\n  -H \"Authorization: Bearer $SUPABASE_ACCESS_TOKEN\""
+    },
+    "source": "https://supabase.com/docs/reference/api/introduction",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "free": "Free plan includes 500 MB database size, 50,000 monthly active users, and unlimited API requests across 2 active projects.",
+      "cardRequired": null,
+      "paidWhen": "When you need more than 2 active projects, or need to keep projects from pausing after 1 week of inactivity.",
+      "paidFrom": "$25/month",
+      "summary": "Supabase offers a free plan with 500 MB database size and 50,000 monthly active users, with the Pro plan starting from $25/month."
+    },
+    "source": "https://supabase.com/pricing",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "steps": {
+    "value": [
+      "Sign in and open **Access Tokens** ([supabase.com/dashboard/account/tokens](https://supabase.com/dashboard/account/tokens)).",
+      "Click **Generate new token** and enter a name for the token.",
+      "Click **Select an organization** and **Select projects** to pick your target scope.",
+      "Click **Preset · No access**, choose **Read-only**, and click **Review access**.",
+      "Click **Create token** and copy the key before closing the page."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "related": [
+    "appwrite",
+    "neon",
+    "railway",
+    "vercel"
+  ],
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
+    {
+      "q": "Is the Supabase API free?",
+      "a": "Yes. Supabase includes a free plan with 500 MB database size, 50,000 monthly active users, and unlimited API requests across 2 active projects."
+    },
+    {
+      "q": "How much does the Supabase API cost?",
+      "a": "Supabase has a free plan. The paid Pro plan starts from $25/month when you need more storage or active projects."
+    },
+    {
+      "q": "How long does it take to get a Supabase API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get supabase`."
+    }
+  ],
+  "seo": {
+    "title": "Supabase API key: free tier, pricing and how to get one",
+    "description": "Supabase includes a free tier, and paid plans start from $25/month. Create and save your Supabase API key with one command: keystand get supabase.",
+    "h1": "Supabase API key"
+  }
+}

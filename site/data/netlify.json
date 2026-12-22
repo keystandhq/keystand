@@ -1,0 +1,90 @@
+{
+  "format": "keystand.page/1",
+  "site": "netlify",
+  "name": "Netlify",
+  "category": "hosting",
+  "what": "A hosting platform for deploying web applications, atomic deploys, and serverless functions through Git or an API.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Netlify automates web hosting: push code to Git or call the API to deploy sites with preview URLs and atomic rollbacks. A unified credit pool covers deploys, compute, and bandwidth, with a 300 credit limit each month on the free plan. The downside: personal access tokens grant full account access, and Netlify displays the value only once.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Run `keystand get netlify`, and Keystand creates the token and saves it to `NETLIFY_AUTH_TOKEN` in your environment so your coding agent never sees the secret."
+    ],
+    "sources": [
+      "https://www.netlify.com/pricing/",
+      "https://docs.netlify.com/api-and-cli-guides/api-guides/get-started-with-api/",
+      "https://docs.netlify.com/api-and-cli-guides/cli-guides/get-started-with-cli/"
+    ],
+    "fetchedAt": "2026-12-09"
+  },
+  "ideas": {
+    "value": [
+      "Deploy preview sites automatically from Git branches.",
+      "Update project environment variables and trigger new site deploys.",
+      "Monitor build status and roll back production deploys through the API."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-09"
+  },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "List your sites",
+      "code": "curl https://api.netlify.com/api/v1/sites \\\n  -H \"Authorization: Bearer $NETLIFY_AUTH_TOKEN\""
+    },
+    "source": "https://docs.netlify.com/api-and-cli-guides/api-guides/get-started-with-api/",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "free": "Free forever with a 300 credit limit per month for deploys, compute, bandwidth, and web requests.",
+      "cardRequired": null,
+      "paidWhen": "When your site reaches the monthly credit limit, or when you need team features.",
+      "paidFrom": "$9 a month",
+      "summary": "Netlify is free forever with a 300 credit limit per month, with paid plans starting at $9 a month."
+    },
+    "source": "https://www.netlify.com/pricing/",
+    "fetchedAt": "2026-12-09",
+    "confidence": "docs"
+  },
+  "steps": {
+    "value": [
+      "Open [Personal access tokens](https://app.netlify.com/user/applications/personal) in your Netlify settings.",
+      "Enter a name for the token.",
+      "Click **Generate token**.",
+      "Copy the token."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-09",
+    "confidence": "recipe"
+  },
+  "related": [
+    "vercel",
+    "cloudflare",
+    "github",
+    "railway"
+  ],
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
+    {
+      "q": "Is the Netlify API free?",
+      "a": "Yes. Netlify includes a free plan with a 300 credit limit per month for deploys, compute, bandwidth, and web requests."
+    },
+    {
+      "q": "How much does the Netlify API cost?",
+      "a": "The free plan costs $0 forever with a 300 credit limit per month. Paid plans start at $9 a month on the Personal plan."
+    },
+    {
+      "q": "How long does it take to get a Netlify API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get netlify`."
+    }
+  ],
+  "seo": {
+    "title": "Netlify API key: free tier, pricing and how to get one",
+    "description": "Netlify has a free plan with a 300 credit limit per month, or paid plans from $9 a month. Get your Netlify API key with: keystand get netlify.",
+    "h1": "Netlify API key"
+  }
+}

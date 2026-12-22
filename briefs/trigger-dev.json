@@ -1,0 +1,66 @@
+{
+  "format": "keystand.brief/1",
+  "site": "trigger-dev",
+  "name": "Trigger.dev",
+  "updated": "2026-12-08",
+  "domains": {
+    "value": {
+      "official": [
+        "trigger.dev",
+        "cloud.trigger.dev",
+        "api.trigger.dev"
+      ]
+    },
+    "source": "https://cloud.trigger.dev/",
+    "fetchedAt": "2026-12-08",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-08"
+    }
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://cloud.trigger.dev/",
+      "loginUrl": "https://cloud.trigger.dev/login"
+    },
+    "source": "https://cloud.trigger.dev/",
+    "fetchedAt": "2026-12-08",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-08"
+    },
+    "note": "Project Dashboard -> Security -> API keys. Generate new key modal -> reveals tr_dev_ token."
+  },
+  "keyFormat": {
+    "value": {
+      "prefix": "tr_dev_",
+      "note": "Development API key prefixed with tr_dev_"
+    },
+    "source": "https://trigger.dev/docs/documentation/concepts/api-keys",
+    "fetchedAt": "2026-12-08",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-08"
+    }
+  },
+  "envVars": {
+    "value": {
+      "primary": "TRIGGER_API_KEY"
+    },
+    "source": "https://trigger.dev/docs/documentation/concepts/api-keys",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "check": {
+    "value": {
+      "url": "https://api.trigger.dev/api/v1/whoami",
+      "method": "GET",
+      "header": "Authorization",
+      "value": "Bearer {key}"
+    },
+    "source": "https://trigger.dev/docs/documentation/concepts/api-keys",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs",
+    "note": "GET /api/v1/whoami returns 200 on valid, 401 on invalid token"
+  }
+}

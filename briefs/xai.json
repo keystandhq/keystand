@@ -1,0 +1,136 @@
+{
+  "format": "keystand.brief/1",
+  "site": "xai",
+  "name": "xAI API (Grok)",
+  "updated": "2026-12-05",
+  "domains": {
+    "value": {
+      "official": [
+        "x.ai",
+        "console.x.ai",
+        "api.x.ai",
+        "management-api.x.ai",
+        "grok.com"
+      ],
+      "docs": [
+        "docs.x.ai",
+        "docs.grok.com"
+      ]
+    },
+    "source": "https://docs.grok.com/docs/quickstart",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "docs.x.ai now 301-redirects to docs.grok.com; the console is called Grok Console in newer docs."
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://console.x.ai/team/default/api-keys",
+      "signupUrl": "https://console.x.ai"
+    },
+    "source": "https://docs.grok.com/docs/quickstart",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Keys are created on the API Keys page of the console. Needs login. Management keys are at Settings, Management Keys."
+  },
+  "keyTypes": {
+    "value": {
+      "types": [
+        {
+          "kind": "project",
+          "name": "API key",
+          "what": "Team API key for inference; permissions via ACLs on endpoint and model."
+        },
+        {
+          "kind": "admin",
+          "name": "Management key",
+          "what": "Separate credential for the Management API (create, list, update, rotate, delete API keys); not usable for inference."
+        }
+      ],
+      "preferForAgents": "project"
+    },
+    "source": "https://docs.grok.com/developers/management-api-guide.md",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Never give an agent a management key. An API key with narrow ACLs is the safe choice."
+  },
+  "perms": {
+    "value": {
+      "model": "policies",
+      "options": [
+        "api-key:endpoint:* or api-key:endpoint:chat, api-key:endpoint:image",
+        "api-key:model:* or api-key:model:<model name>",
+        "No ACLs means all requests fail"
+      ]
+    },
+    "source": "https://docs.grok.com/developers/rest-api-reference/management/auth.md",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "ACLs are set at creation in the Management API (acls field); dashboard options not read."
+  },
+  "shownOnce": {
+    "value": true,
+    "source": "https://docs.grok.com/developers/rest-api-reference/management/auth.md",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Management API: apiKey secret is only set at creation (and on rotate); list returns only redactedApiKey. Console behaviour is not stated."
+  },
+  "envVars": {
+    "value": {
+      "primary": "XAI_API_KEY"
+    },
+    "source": "https://docs.grok.com/docs/quickstart",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Used in the quickstart for the curl and OpenAI-client examples."
+  },
+  "check": {
+    "value": {
+      "url": "https://api.x.ai/v1/models",
+      "method": "GET",
+      "header": "Authorization",
+      "value": "Bearer {key}",
+      "valid": [
+        200
+      ],
+      "invalid": [
+        400
+      ]
+    },
+    "source": "https://docs.grok.com/developers/rest-api-reference/inference/models.md",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs list /v1/models (needs Bearer key) but document no error codes and do not state cost. A bogus key returned 400 (invalid-argument, Incorrect API key) and a missing key 401 on 2026-12-05, so treat 400 and 401 both as invalid. Key ACLs may restrict this endpoint."
+  },
+  "revoke": {
+    "value": {
+      "where": "https://console.x.ai/team/default/api-keys",
+      "how": "Management API: DELETE https://management-api.x.ai/auth/api-keys/{apiKeyId} (permanent); POST .../rotate swaps the secret."
+    },
+    "source": "https://docs.grok.com/developers/rest-api-reference/management/auth.md",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Console steps not stated in pages read."
+  },
+  "managementApi": {
+    "value": {
+      "exists": true,
+      "docs": "https://docs.grok.com/developers/management-api-guide.md",
+      "needs": "A management key from Settings, Management Keys (separate from API keys; the account needs Management Keys read and write permission). POST https://management-api.x.ai/auth/teams/{teamId}/api-keys creates a key and returns apiKey; ACLs go in acls."
+    },
+    "source": "https://docs.grok.com/developers/management-api-guide.md",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "apiMint candidate, but the management key must itself be made in the console. Validate it with GET /auth/management-keys/validation (observed 401 with a bogus key). Key prefix not stated in docs."
+  },
+  "checkCost": {
+    "value": {
+      "free": null,
+      "rateLimit": null
+    },
+    "source": "https://docs.grok.com/developers/rest-api-reference/inference/models.md",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Not stated."
+  },
+  "notes": "Not found in docs: key format or prefix (xai- is widely seen but not stated in pages read), expiry, spend limit, ToS automation clause."
+}

@@ -1,0 +1,146 @@
+{
+  "format": 1,
+  "site": "cloudflare",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "attribution": {
+    "gitleaks": "Copyright (c) 2019 Zachary Rice, MIT License, https://github.com/gitleaks/gitleaks/blob/master/config/gitleaks.toml"
+  },
+  "keyTypes": [
+    {
+      "id": "cloudflare.user.token",
+      "site": "cloudflare",
+      "displayName": "Cloudflare user API token (cfut_)",
+      "secret": true,
+      "regex": "cfut_[A-Za-z0-9]{40}[a-f0-9]{8}",
+      "prefixes": [
+        "cfut_"
+      ],
+      "length": {
+        "min": 53,
+        "max": 53
+      },
+      "alphabet": "base62",
+      "tailAlphabet": {
+        "chars": 8,
+        "alphabet": "hex"
+      },
+      "entropyNotes": "last 8 hex are a checksum: a 4-char tail is 16 bits",
+      "prefixCollisions": [],
+      "envVars": [
+        "CLOUDFLARE_API_TOKEN"
+      ],
+      "brief": "briefs/cloudflare.json",
+      "recipe": "recipes/cloudflare.json",
+      "display": {
+        "shape": "NAME_ONLY",
+        "api": "token_prefix + token_suffix (last 4)",
+        "confidence": "docs"
+      },
+      "shownOnce": true,
+      "listApi": {
+        "endpoint": "GET /user/tokens; GET /user/tokens/verify (introspect: returns id)",
+        "fields": [
+          "id",
+          "name",
+          "status",
+          "issued_on",
+          "last_used_on",
+          "expires_on",
+          "policies",
+          "token_prefix",
+          "token_suffix"
+        ]
+      },
+      "regexFrom": "Cloudflare token-formats doc",
+      "confidence": "docs",
+      "sources": [
+        "https://developers.cloudflare.com/fundamentals/api/get-started/token-formats/",
+        "https://developers.cloudflare.com/r2/api/tokens/"
+      ],
+      "notes": "R2 S3 Access Key ID = token id; R2 Secret Access Key = SHA-256 hex of the token value (derivable)",
+      "selfTest": {
+        "matches": [
+          {
+            "len": 53,
+            "tail": "feedface"
+          }
+        ]
+      }
+    },
+    {
+      "id": "cloudflare.legacy.token",
+      "site": "cloudflare",
+      "displayName": "Cloudflare legacy API token",
+      "secret": true,
+      "regex": "[A-Za-z0-9_-]{40}",
+      "prefixes": [],
+      "length": {
+        "min": 40,
+        "max": 40
+      },
+      "alphabet": "base64url",
+      "prefixCollisions": [],
+      "needsContext": "no prefix: env var only",
+      "envVars": [
+        "CLOUDFLARE_API_TOKEN",
+        "CF_API_TOKEN"
+      ],
+      "brief": "briefs/cloudflare.json",
+      "recipe": null,
+      "display": {
+        "shape": "NAME_ONLY",
+        "confidence": "docs"
+      },
+      "shownOnce": null,
+      "listApi": null,
+      "regexFrom": "gitleaks (MIT) rule (context-anchored there)",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 40
+          }
+        ]
+      }
+    },
+    {
+      "id": "cloudflare.global",
+      "site": "cloudflare",
+      "displayName": "Cloudflare Global API key (legacy)",
+      "secret": true,
+      "regex": "[a-f0-9]{37}",
+      "prefixes": [],
+      "length": {
+        "min": 37,
+        "max": 37
+      },
+      "alphabet": "hex",
+      "prefixCollisions": [],
+      "needsContext": "env var only",
+      "envVars": [
+        "CLOUDFLARE_API_KEY",
+        "CF_API_KEY"
+      ],
+      "brief": "briefs/cloudflare.json",
+      "recipe": null,
+      "display": {
+        "shape": "NONE",
+        "note": "'View' after re-auth",
+        "confidence": "unverified"
+      },
+      "shownOnce": false,
+      "listApi": null,
+      "regexFrom": "gitleaks (MIT) rule",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 37
+          }
+        ]
+      }
+    }
+  ]
+}

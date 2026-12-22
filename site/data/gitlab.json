@@ -1,0 +1,101 @@
+{
+  "format": "keystand.page/1",
+  "site": "gitlab",
+  "name": "GitLab",
+  "category": "devtools",
+  "what": "GitLab is a DevSecOps platform for hosting Git repositories, tracking issues, and running CI/CD pipelines.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "GitLab brings code hosting, issue tracking, and CI/CD pipelines under one roof. Teams use its API to automate releases, manage repositories, and run developer workflows.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. When you stay logged in, `keystand get gitlab` opens your browser, creates the token, and writes it directly to your .env or vault without exposing it to an AI agent."
+    ],
+    "sources": [
+      "https://about.gitlab.com/pricing/",
+      "https://docs.gitlab.com/ee/user/profile/personal_access_tokens.html"
+    ],
+    "fetchedAt": "2026-12-08"
+  },
+  "ideas": {
+    "value": [
+      "Open a merge request and assign reviewers when tests pass on a branch",
+      "Create an issue with pipeline failure logs whenever a build fails",
+      "Query repository commits to generate release notes for a new tag"
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-08"
+  },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "List your projects",
+      "code": "curl --request GET \\\n  --header \"PRIVATE-TOKEN: $GITLAB_API_KEY\" \\\n  --url \"https://gitlab.com/api/v4/projects\""
+    },
+    "source": "https://docs.gitlab.com/api/rest/authentication/",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "free": "5 users per top-level group, 400 compute minutes per month, and 10 GiB storage per project, with no credit card required.",
+      "cardRequired": false,
+      "paidWhen": "When you exceed 400 compute minutes per month, need more than 5 users, or upgrade to Premium.",
+      "paidFrom": "$29 per user/month, billed annually",
+      "summary": "GitLab is free with 400 compute minutes a month and no credit card required, while paid plans start at $29 per user/month."
+    },
+    "source": "https://about.gitlab.com/pricing/",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the GitLab API free?",
+      "a": "Yes. GitLab has a free tier that includes 400 compute minutes per month, 10 GiB storage per project, and up to 5 users, with no credit card required."
+    },
+    {
+      "q": "How much does the GitLab API cost?",
+      "a": "Basic API access is included in the free tier at $0 per user/month. Paid plans start at $29 per user/month when billed annually for the Premium tier."
+    },
+    {
+      "q": "How long does it take to get a GitLab API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get gitlab`."
+    }
+  ],
+  "seo": {
+    "title": "GitLab API key: free tier, pricing and how to get one",
+    "description": "GitLab has a free tier with no credit card required. Paid plans start at $29 per user/month. Get your API key with one command: keystand get gitlab.",
+    "h1": "GitLab API key"
+  },
+  "steps": {
+    "value": [
+      "Go to [Personal access tokens](https://gitlab.com/-/user_settings/personal_access_tokens) and click **Add new token**.",
+      "Click **Generate legacy token**.",
+      "Enter a token name and select **read_api**.",
+      "Click **Create personal access token**.",
+      "Copy the key."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-08",
+    "confidence": "recipe"
+  },
+  "related": [
+    "github",
+    "atlassian",
+    "sentry",
+    "linear"
+  ],
+  "review": "approved",
+  "errors": {
+    "value": [
+      {
+        "when": "invalid",
+        "sdk": "HTTP 401",
+        "text": "{\n  \"message\": \"401 Unauthorized\"\n}"
+      }
+    ],
+    "source": "https://docs.gitlab.com/api/rest/authentication/",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  }
+}

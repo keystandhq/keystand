@@ -1,0 +1,113 @@
+{
+  "format": "keystand.brief/1",
+  "site": "assemblyai",
+  "name": "AssemblyAI",
+  "updated": "2026-12-05",
+  "domains": {
+    "value": {
+      "official": [
+        "assemblyai.com",
+        "www.assemblyai.com",
+        "api.assemblyai.com"
+      ],
+      "docs": []
+    },
+    "source": "https://www.assemblyai.com/docs/llms.txt",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://www.assemblyai.com/dashboard",
+      "signupUrl": "https://www.assemblyai.com/dashboard/signup"
+    },
+    "source": "https://www.assemblyai.com/docs/account-management.md",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs path: Workspace, Manage, API Keys, in the dashboard; exact URL not stated. Needs login."
+  },
+  "keyTypes": {
+    "value": {
+      "types": [
+        {
+          "kind": "project",
+          "name": "Project API key",
+          "what": "Belongs to one project; cannot see other projects' transcripts or uploads. Limits per plan: Free 2, PAYG 4, Contracted 25 keys."
+        }
+      ],
+      "preferForAgents": "project"
+    },
+    "source": "https://www.assemblyai.com/docs/account-management.md",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Temporary tokens (short-lived, server-minted) exist for browsers and streaming: https://www.assemblyai.com/docs/temporary-tokens.md."
+  },
+  "perms": {
+    "value": {
+      "model": "none",
+      "options": [
+        "Whole-project access"
+      ]
+    },
+    "source": "https://www.assemblyai.com/docs/account-management.md",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs do not describe key-level scopes. Roles gate who can create or delete keys: Owners and Admins; Readers can view keys."
+  },
+  "envVars": {
+    "value": {
+      "primary": "ASSEMBLYAI_API_KEY"
+    },
+    "source": "https://www.assemblyai.com/docs/getting-started/transcribe-an-audio-file.md",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Used in the docs code samples for Python and JavaScript."
+  },
+  "check": {
+    "value": {
+      "url": "https://api.assemblyai.com/v2/transcript?limit=1",
+      "method": "GET",
+      "header": "authorization",
+      "value": "{key}",
+      "valid": [
+        200
+      ],
+      "invalid": [
+        401
+      ]
+    },
+    "source": "https://www.assemblyai.com/docs/errors.md",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Send the raw key with no Bearer prefix (Bearer is a common cause of 401). Docs: 401 Authentication error, API token missing/invalid. The list endpoint's own page was not read, so the 200 is assumed; invalid code seen with a bogus key on 2026-12-05."
+  },
+  "revoke": {
+    "value": {
+      "where": "https://www.assemblyai.com/dashboard",
+      "how": "Delete the key in Workspace, Manage, API Keys; cannot be undone, and a project's last key cannot be deleted."
+    },
+    "source": "https://www.assemblyai.com/docs/account-management.md",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "managementApi": {
+    "value": {
+      "exists": false,
+      "needs": "No API to create or revoke keys is documented in the pages read; dashboard only."
+    },
+    "source": "https://www.assemblyai.com/docs/account-management.md",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Absence in pages read, not an explicit statement."
+  },
+  "checkCost": {
+    "value": {
+      "free": null,
+      "rateLimit": "Pre-recorded: 20,000 requests per 5 minutes across endpoints (403 over it); 60/minute polling one transcript (429)"
+    },
+    "source": "https://www.assemblyai.com/docs/errors.md",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "notes": "Not found in docs: key format, shown-once behaviour, expiry, per-key spend limit, rotation, ToS automation clause. Usage and cost can be broken down by key in the dashboard."
+}

@@ -1,0 +1,141 @@
+{
+  "format": "keystand.brief/1",
+  "site": "openrouter",
+  "name": "OpenRouter",
+  "updated": "2026-12-05",
+  "domains": {
+    "value": {
+      "official": ["openrouter.ai"],
+      "docs": ["openrouter.ai"]
+    },
+    "source": "https://openrouter.ai/docs/api-reference/authentication",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Dashboard, API (openrouter.ai/api/v1) and docs (openrouter.ai/docs) all live on openrouter.ai."
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://openrouter.ai/settings/keys"
+    },
+    "source": "https://openrouter.ai/settings/keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed",
+    "run": { "date": "2026-12-04" },
+    "note": "Management keys have their own Management API Keys page in settings."
+  },
+  "keyTypes": {
+    "value": {
+      "types": [
+        { "kind": "workspace", "name": "API key", "what": "Inference key for completions; belongs to a workspace (the default workspace unless chosen). Can carry a credit limit with daily, weekly or monthly reset and an expiry." },
+        { "kind": "admin", "name": "Management API key", "what": "Administers keys, workspaces, budgets and guardrails; cannot call completion endpoints. Organization- or workspace-scoped; Read/write, Read only or Custom access." }
+      ],
+      "preferForAgents": "workspace"
+    },
+    "source": "https://openrouter.ai/docs/guides/overview/auth/provisioning-api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "For an agent: a regular API key with a credit limit and an expiry. Management keys were formerly called provisioning keys."
+  },
+  "keyFormat": {
+    "value": { "prefix": "sk-or-v1-", "regex": "^sk-or-v1-[0-9a-f]{64}$", "length": 73 },
+    "source": "https://openrouter.ai/docs/api-reference/authentication",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Management keys use the same format. Prefix also observed live 2026-12-04."
+  },
+  "shownOnce": {
+    "value": true,
+    "source": "https://openrouter.ai/docs/api/api-reference/api-keys/create-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "The create response's key string is only shown once. The dashboard key list shows only the name and the last 3 characters (observed 2026-12-04)."
+  },
+  "perms": {
+    "value": {
+      "model": "none",
+      "options": ["Management keys only: Read/write", "Management keys only: Read only", "Management keys only: Custom (extra_permissions)"],
+      "keystand": {
+        "perm": "not applicable to inference keys; limit them with a credit limit and expiry instead"
+      }
+    },
+    "source": "https://openrouter.ai/docs/guides/overview/auth/provisioning-api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Inference keys have no scopes. Workspace guardrails and allowed data regions can limit what a key may use."
+  },
+  "expiry": {
+    "value": { "options": ["1 hour", "1 year", "No expiration"], "default": null, "neverExpires": true },
+    "source": "https://openrouter.ai/settings/keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed",
+    "run": { "date": "2026-12-04" },
+    "note": "The dashboard offers presets from 1 hour up to 1 year plus no expiration; the presets in between were not recorded. The API takes expires_at (ISO 8601 UTC with seconds). An expired key returns 401 API key expired."
+  },
+  "spendLimit": {
+    "value": { "perKey": true, "options": ["$50", "$250", "$1,000", "Custom", "No limit"] },
+    "source": "https://openrouter.ai/settings/keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed",
+    "run": { "date": "2026-12-04" },
+    "note": "Docs recommend a credit limit on every key; limit_reset can be daily, weekly or monthly (midnight UTC); include_byok_in_limit decides whether BYOK usage counts."
+  },
+  "envVars": {
+    "value": { "primary": "OPENROUTER_API_KEY" },
+    "source": "https://openrouter.ai/docs/api-reference/authentication",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "check": {
+    "value": {
+      "url": "https://openrouter.ai/api/v1/key",
+      "method": "GET",
+      "header": "Authorization",
+      "value": "Bearer {key}",
+      "valid": [200],
+      "invalid": [401]
+    },
+    "source": "https://openrouter.ai/docs/api/api-reference/api-keys/get-current-key",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Returns the key's label, limit, limit_remaining, usage and expires_at. A bogus key returned 401 live on 2026-12-04."
+  },
+  "revoke": {
+    "value": {
+      "where": "https://openrouter.ai/settings/keys",
+      "how": "Delete the key from the keys page. With a management key: DELETE /api/v1/keys/{hash}, or update with disabled true to switch it off."
+    },
+    "source": "https://openrouter.ai/docs/guides/overview/auth/provisioning-api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "The dashboard delete control was not observed."
+  },
+  "managementApi": {
+    "value": {
+      "exists": true,
+      "docs": "https://openrouter.ai/docs/guides/overview/auth/provisioning-api-keys",
+      "needs": "A management API key from the Management API Keys settings page (shown once; set an expiry). POST /api/v1/keys creates keys with name, limit, limit_reset, expires_at; other key types get 403."
+    },
+    "source": "https://openrouter.ai/docs/api/api-reference/api-keys/create-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Key create, update and delete calls are capped at 10,000 per day per default."
+  },
+  "checkCost": {
+    "value": { "free": true, "rateLimit": "Not billed; GET /api/v1/key has a per-IP per-minute burst limit and does not count toward the key-management daily limit." },
+    "source": "https://openrouter.ai/docs/api/reference/limits",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed",
+    "run": { "date": "2026-12-04" },
+    "note": "Docs state the rate limits but no price; calling it cost nothing live on 2026-12-04."
+  },
+  "tos": {
+    "value": {
+      "automation": "Section 7 bars scripts, robots or similar means to scrape or copy information on the Site or Services (item 5) and bypassing anti-scraping measures (item 6). No clause about automating the dashboard. You must keep API credentials confidential (3.2) and may not sell or transfer access (item 14).",
+      "url": "https://openrouter.ai/terms"
+    },
+    "source": "https://openrouter.ai/terms",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "notes": "Keys made during onboarding get a $100 limit and expire after 180 days. Anthropic-SDK clients may also send the key in x-api-key."
+}

@@ -1,0 +1,88 @@
+{
+  "format": "keystand.page/1",
+  "site": "parallel",
+  "name": "Parallel",
+  "category": "search",
+  "what": "A web search and extraction API that returns cited excerpts for AI agents.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Parallel gives AI agents live web search and page extraction, returning clean, cited excerpts ready for model context. It turns live websites into structured facts without dumping messy HTML into your prompts.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Once you are logged in, `keystand get parallel` opens the settings page, creates the key, and saves it to your local environment so your agent never sees it."
+    ],
+    "sources": [
+      "https://parallel.ai/pricing",
+      "https://docs.parallel.ai/"
+    ],
+    "fetchedAt": "2026-12-09"
+  },
+  "ideas": {
+    "value": [
+      "Search the live web to ground answers with fresh, cited excerpts.",
+      "Extract clean markdown from target web pages for document analysis.",
+      "Monitor competitor websites and send an alert when page content changes."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-09"
+  },
+  "snippet": {
+    "value": {
+      "lang": "python",
+      "label": "Run one search",
+      "code": "from parallel import Parallel\n\nclient = Parallel()  # reads PARALLEL_API_KEY from env\n\nsearch = client.search(\n    objective=\"Find recent benchmarks and cost comparisons between major vector databases.\",\n    search_queries=[\"vector database cost comparison\"],\n)\n\nfor result in search.results:\n    print(f\"{result.title}: {result.url}\")"
+    },
+    "source": "https://docs.parallel.ai/",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "free": "$5 free monthly with a card on file, plus up to $80 at signup.",
+      "cardRequired": true,
+      "paidWhen": "Once credits run out, you pay published API rates for what you use.",
+      "paidFrom": "Pay as you go from $1 per 1,000 requests",
+      "summary": "You get $5 free monthly with a card on file, then pay as you go from $1 per 1,000 requests."
+    },
+    "source": "https://parallel.ai/pricing",
+    "fetchedAt": "2026-12-09",
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Parallel API free?",
+      "a": "Yes, every account gets $5 free monthly with a card on file, plus up to $80 at signup. Once you use those credits, you pay published rates for what you use."
+    },
+    {
+      "q": "How much does the Parallel API cost?",
+      "a": "Parallel is pay-as-you-go with web search starting at $1 per 1,000 requests. You only pay for what you use after your $5 monthly free credit runs out."
+    },
+    {
+      "q": "How long does it take to get a Parallel API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get parallel`."
+    }
+  ],
+  "seo": {
+    "title": "Parallel API key: free tier, pricing and how to get one",
+    "description": "Get a Parallel API key with $5 free monthly credit, then pay as you go from $1 per 1,000 requests. Get your key in one command with Keystand.",
+    "h1": "Parallel API key"
+  },
+  "steps": {
+    "value": [
+      "Go to the [API keys page](https://platform.parallel.ai/settings?tab=api-keys) and click **Create new API key**.",
+      "Enter a name for your key.",
+      "Click **Create API key**.",
+      "Copy your key."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-09",
+    "confidence": "recipe"
+  },
+  "related": [
+    "exa",
+    "firecrawl",
+    "tavily",
+    "perplexity"
+  ],
+  "review": "approved"
+}

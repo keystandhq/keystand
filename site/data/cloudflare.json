@@ -1,0 +1,89 @@
+{
+  "format": "keystand.page/1",
+  "site": "cloudflare",
+  "name": "Cloudflare",
+  "category": "hosting",
+  "what": "Global edge network for DNS, DDoS protection, content delivery, and serverless compute.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Cloudflare runs a global network that speeds up websites, defends against attacks, and runs code on the edge. The free tier gives you 100,000 requests every day across your scripts without paying a cent. Creating a token in the dashboard takes several clicks, and the secret is only shown once.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Run `keystand get cloudflare`: it opens your dashboard, creates the token, and writes it to your local environment file so your AI agent never sees it."
+    ],
+    "sources": [
+      "https://www.cloudflare.com/plans/developer-platform/",
+      "https://developers.cloudflare.com/fundamentals/api/get-started/create-token/"
+    ],
+    "fetchedAt": "2026-12-08"
+  },
+  "ideas": {
+    "value": [
+      "Deploy a serverless function that handles webhook events on the edge.",
+      "Cache API responses across global data centers to reduce origin load.",
+      "Update DNS records automatically during staging deployments."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-08"
+  },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "Verify your token",
+      "code": "curl \"https://api.cloudflare.com/client/v4/user/tokens/verify\" \\\n  --header \"Authorization: Bearer $CLOUDFLARE_API_TOKEN\""
+    },
+    "source": "https://developers.cloudflare.com/fundamentals/api/get-started/create-token/",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "free": "100,000 requests per day across all of your Worker scripts at $0/mo.",
+      "cardRequired": null,
+      "paidWhen": "When you need more than 100,000 requests per day across your scripts.",
+      "paidFrom": "Starting at $5/mo",
+      "summary": "Cloudflare includes 100,000 requests per day for free, and paid plans start at $5/mo."
+    },
+    "source": "https://www.cloudflare.com/plans/developer-platform/",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "steps": {
+    "value": [
+      "Open **API Tokens** ([dash.cloudflare.com/profile/api-tokens](https://dash.cloudflare.com/profile/api-tokens)).",
+      "Click **Create Token**.",
+      "Enter a token name and select **90 days** for the expiration.",
+      "Click **Continue to summary**, then click **Create Token**.",
+      "Copy the key before leaving the page."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "related": [
+    "vercel",
+    "netlify",
+    "railway"
+  ],
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
+    {
+      "q": "Is the Cloudflare API free?",
+      "a": "Yes. Cloudflare includes a free plan with 100,000 requests per day across all of your Worker scripts at $0/mo."
+    },
+    {
+      "q": "How much does the Cloudflare API cost?",
+      "a": "The free plan costs $0/mo for 100,000 requests per day. Paid plans start at $5/mo."
+    },
+    {
+      "q": "How long does it take to get a Cloudflare API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get cloudflare`."
+    }
+  ],
+  "seo": {
+    "title": "Cloudflare API key: free tier, pricing, and how to get one",
+    "description": "Cloudflare has a free plan with 100,000 requests per day. Paid plans start at $5/mo. Get your API key with keystand get cloudflare.",
+    "h1": "Cloudflare API key"
+  }
+}

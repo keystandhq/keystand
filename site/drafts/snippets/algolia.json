@@ -1,0 +1,17 @@
+{
+  "site": "algolia",
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "List your indices; needs the key and your application ID",
+      "code": "curl --request GET \\\n  --url \"https://$ALGOLIA_APPLICATION_ID.algolia.net/1/indexes?page=0&hitsPerPage=100\" \\\n  --header 'accept: application/json' \\\n  --header \"x-algolia-api-key: $ALGOLIA_API_KEY\" \\\n  --header \"x-algolia-application-id: $ALGOLIA_APPLICATION_ID\"",
+      "also": [
+        "ALGOLIA_APPLICATION_ID"
+      ]
+    },
+    "source": "https://www.algolia.com/doc/rest-api/search/list-indices",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "errors": null
+}

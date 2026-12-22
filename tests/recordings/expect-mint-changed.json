@@ -1,0 +1,18 @@
+{
+  "name": "expect-mint-changed",
+  "about": "The mint click sends a request but the expected dialog never appears: Keyrack must not click Create again (finish by hand instead).",
+  "url": "https://console.example.com/keys",
+  "recipe": {
+    "domains": ["example.com"],
+    "steps": [
+      { "action": "click", "text": "Create", "mints": true, "expect": "#never" },
+      { "action": "readKey", "prefix": "ex-" }
+    ]
+  },
+  "dom": ["body", ["button", { "on:click": "create" }, "Create"]],
+  "actions": { "create": { "respond": 0 } },
+  "responses": [
+    { "url": "https://console.example.com/api/keys", "method": "POST", "status": 500, "contentType": "application/json", "body": "{\"error\":\"try later\"}" }
+  ],
+  "expect": { "error": "expect-missing", "clicks": { "0": 1 } }
+}

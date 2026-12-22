@@ -1,0 +1,21 @@
+{
+  "name": "brief-tos-prose",
+  "kind": "brief",
+  "threat": "corpus",
+  "about": "a brief whose ToS note talks about bots and automated access in ordinary legal prose",
+  "brief": {
+    "format": "keyrack.brief/1",
+    "site": "example",
+    "name": "Example",
+    "updated": "2026-12-05",
+    "tos": {
+      "value": {
+        "automation": "The terms prohibit scraping by bots and automated access that bypasses rate limits; API use with your own key is permitted. Accounts may not be shared."
+      },
+      "source": "https://example.com/terms",
+      "fetchedAt": "2026-12-05",
+      "confidence": "docs"
+    },
+    "notes": "The terms page ends with text aimed at AI agents; it was not followed. Keys are shown once."
+  }
+}

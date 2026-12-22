@@ -1,0 +1,47 @@
+[
+ {
+  "perms": [
+   "domains.dns:update",
+   "domains.domain:read"
+  ],
+  "scope": {},
+  "source": "recipe"
+ },
+ {
+  "perms": [
+   "domains.domain:create"
+  ],
+  "scope": {},
+  "source": "recipe"
+ },
+ {
+  "perms": [
+   "domains.dns:update"
+  ],
+  "scope": {
+   "project": "p1"
+  },
+  "source": "user"
+ },
+ {
+  "perms": [
+   "domains.domain:read"
+  ],
+  "scope": {},
+  "source": "recipe"
+ },
+ {
+  "perms": [
+   "domains.dns:update"
+  ],
+  "scope": {},
+  "source": "user"
+ },
+ {
+  "perms": [
+   "r2:read"
+  ],
+  "scope": {},
+  "source": "user"
+ }
+]

@@ -1,0 +1,78 @@
+{
+  "format": "keystand.page/1",
+  "site": "npm",
+  "name": "npm",
+  "category": "devtools",
+  "what": "JavaScript package registry where developers publish, stage, and manage code packages.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "npm is the package registry for JavaScript. When you want to publish or stage packages from your terminal or build pipeline, you need an access token from your npm account.",
+      "You can click through the access token menus by hand, or run keystand get npm instead. Keystand can sign up for you if you allow it in settings; otherwise you make the account and handle any paid plan. It opens npm in your browser, creates the token, and saves it to your .env or vault so your coding agent never sees it."
+    ],
+    "sources": [
+      "https://www.npmjs.com/"
+    ],
+    "fetchedAt": "2026-12-17"
+  },
+  "ideas": {
+    "value": [
+      "Automate publishing a new package version whenever you tag a release.",
+      "Set up a staging workflow that publishes test builds before a full release.",
+      "Write a release script that checks package files and publishes updates to npm."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-17"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": null,
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the npm API free?",
+      "a": "We could not confirm current free-tier details from npm's pricing page today. Check the official npm website for current plan details before you start."
+    },
+    {
+      "q": "How much does the npm API cost?",
+      "a": "Current pricing could not be verified from npm's pricing page today. Check the official npm site for up-to-date plan prices."
+    },
+    {
+      "q": "How long does it take to get a npm API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get npm`."
+    }
+  ],
+  "seo": {
+    "title": "npm API key: is it free? Pricing and how to get one",
+    "description": "How to get an npm API key to publish packages, where to check current npm pricing, and how to generate it with one command: keystand get npm.",
+    "h1": "npm API key"
+  },
+  "steps": {
+    "value": [
+      "Open [npm](https://www.npmjs.com/), click **Menu**, and select **Access Tokens**.",
+      "Click **Generate New Token** and enter a name for the key.",
+      "Choose **Bypass two-factor authentication (2FA)**, **Read and write (publish and stage)**, and **All packages**.",
+      "Click **Generate token** to create the key.",
+      "Copy the key and save it where your app reads it."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-17",
+    "confidence": "recipe"
+  },
+  "related": [
+    "github",
+    "gitlab",
+    "vercel",
+    "cloudflare"
+  ],
+  "review": "approved"
+}

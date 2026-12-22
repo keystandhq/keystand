@@ -1,0 +1,66 @@
+{
+  "format": "keystand.brief/1",
+  "site": "figma",
+  "name": "Figma",
+  "updated": "2026-12-10",
+  "domains": {
+    "value": {
+      "official": [
+        "figma.com",
+        "www.figma.com",
+        "api.figma.com"
+      ]
+    },
+    "source": "https://www.figma.com/settings",
+    "fetchedAt": "2026-12-10",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-10"
+    }
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://www.figma.com/settings",
+      "loginUrl": "https://www.figma.com/login"
+    },
+    "source": "https://www.figma.com/settings",
+    "fetchedAt": "2026-12-10",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-10"
+    },
+    "note": "Account Settings -> Security -> Personal access tokens -> Generate new token."
+  },
+  "keyFormat": {
+    "value": {
+      "prefix": "figd_",
+      "note": "Personal access token prefixed with figd_"
+    },
+    "source": "https://www.figma.com/developers/api#access-tokens",
+    "fetchedAt": "2026-12-10",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-10"
+    }
+  },
+  "envVars": {
+    "value": {
+      "primary": "FIGMA_TOKEN"
+    },
+    "source": "https://www.figma.com/developers/api#access-tokens",
+    "fetchedAt": "2026-12-10",
+    "confidence": "docs"
+  },
+  "check": {
+    "value": {
+      "url": "https://api.figma.com/v1/me",
+      "method": "GET",
+      "header": "X-Figma-Token",
+      "value": "{key}"
+    },
+    "source": "https://www.figma.com/developers/api#access-tokens",
+    "fetchedAt": "2026-12-10",
+    "confidence": "docs",
+    "note": "GET /v1/me with X-Figma-Token header returns 200 on valid, 401 on bogus"
+  }
+}

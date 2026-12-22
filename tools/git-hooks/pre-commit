@@ -1,0 +1,30 @@
+#!/bin/sh
+# Refuse a commit that adds an email, a key or a key fragment (checks the staged content), or whose author or
+# committer email is a personal address (this repo is public: use a GitHub noreply address). Enable once per clone:
+#   git config core.hooksPath tools/git-hooks
+for who in AUTHOR COMMITTER; do
+  email=$(git var "GIT_${who}_IDENT" | sed -E 's/.*<([^>]*)>.*/\1/')
+  case "$email" in
+    *@users.noreply.github.com) ;;
+    *)
+      echo "pre-commit: refusing: the commit ${who} email is not a GitHub noreply address (this repo is public)." >&2
+      echo "  Fix: git config user.email <id>+<user>@users.noreply.github.com" >&2
+      exit 1 ;;
+  esac
+done
+# The PII check is Deno (tools/pii_check.ts). Git GUIs and hooks often run without your shell's PATH: look in the
+# usual install places too, and refuse (never skip the check) when there is no deno at all.
+DENO=$(command -v deno 2>/dev/null)
+for d in "$HOME/.deno/bin/deno" /opt/homebrew/bin/deno /usr/local/bin/deno; do
+  [ -n "$DENO" ] && break
+  [ -x "$d" ] && DENO=$d
+done
+if [ -z "$DENO" ]; then
+  echo "pre-commit: refusing: deno is not on PATH, so the PII check (tools/pii_check.ts) can't run." >&2
+  echo "  Fix: install deno (https://deno.com) or add ~/.deno/bin to PATH, then commit again." >&2
+  exit 1
+fi
+# The script beside this hook: the recipes/ clone of keystand-recipes uses this hook too (tools/recipes.ts sets its
+# core.hooksPath here), so the checkout to check is the one committing, not always this one.
+exec "$DENO" run --no-prompt --allow-read --allow-run "$(cd "$(dirname "$0")/.." && pwd)/pii_check.ts" --staged \
+  --root "$(git rev-parse --show-toplevel)"

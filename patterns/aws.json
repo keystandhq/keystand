@@ -1,0 +1,100 @@
+{
+  "format": 1,
+  "site": "aws",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "attribution": {
+    "gitleaks": "Copyright (c) 2019 Zachary Rice, MIT License, https://github.com/gitleaks/gitleaks/blob/master/config/gitleaks.toml"
+  },
+  "keyTypes": [
+    {
+      "id": "aws.accesskey.id",
+      "site": "aws",
+      "displayName": "AWS access key ID (public half)",
+      "secret": false,
+      "regex": "(?:AKIA|ASIA)[A-Z2-7]{16}",
+      "prefixes": [
+        "AKIA",
+        "ASIA"
+      ],
+      "length": {
+        "min": 20,
+        "max": 20
+      },
+      "alphabet": "upper32",
+      "entropyNotes": "16 base32 chars = 80 bits, but the first chars encode the account (not uniform); count 64 bits",
+      "prefixCollisions": [],
+      "envVars": [
+        "AWS_ACCESS_KEY_ID"
+      ],
+      "brief": "briefs/aws.json",
+      "recipe": null,
+      "display": {
+        "shape": "ID_VISIBLE",
+        "note": "console shows the full id, status, created, last used",
+        "confidence": "docs"
+      },
+      "idRegex": "AKIA[A-Z2-7]{16}",
+      "idFromValue": "(AKIA[A-Z2-7]{16})",
+      "shownOnce": null,
+      "listApi": {
+        "endpoint": "aws iam list-access-keys; aws iam get-access-key-last-used",
+        "fields": [
+          "AccessKeyId",
+          "Status",
+          "CreateDate",
+          "LastUsedDate",
+          "ServiceName",
+          "Region"
+        ]
+      },
+      "regexFrom": "gitleaks (MIT) rule",
+      "confidence": "docs",
+      "sources": [
+        "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 20
+          }
+        ]
+      }
+    },
+    {
+      "id": "aws.secretkey",
+      "site": "aws",
+      "displayName": "AWS secret access key",
+      "secret": true,
+      "regex": "[A-Za-z0-9/+]{40}",
+      "prefixes": [],
+      "length": {
+        "min": 40,
+        "max": 40
+      },
+      "alphabet": "base64",
+      "prefixCollisions": [],
+      "needsContext": "pair with the AKIA id in the same file/profile",
+      "envVars": [
+        "AWS_SECRET_ACCESS_KEY"
+      ],
+      "brief": "briefs/aws.json",
+      "recipe": null,
+      "display": {
+        "shape": "NONE",
+        "confidence": "docs"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 40
+          }
+        ]
+      }
+    }
+  ]
+}

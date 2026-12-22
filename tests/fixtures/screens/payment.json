@@ -1,0 +1,56 @@
+{
+  "kind": "payment",
+  "variants": [
+    {
+      "name": "virlo: generate disabled until credits",
+      "host": "app.example.test",
+      "path": "/settings/api-keys",
+      "lines": [
+        "heading \"API Keys\"",
+        "text \"You have no credits. Buy credits to generate an API key.\"",
+        "[1] button \"Generate Key\" disabled",
+        "[2] button \"Buy credits\"",
+        "[3] link \"Dashboard\"",
+        "[4] link \"Billing\""
+      ]
+    },
+    {
+      "name": "add a card form",
+      "host": "console.example.test",
+      "path": "/billing/setup",
+      "lines": [
+        "heading \"Add a payment method\"",
+        "[1] textbox \"Card number\" type=card empty required",
+        "[2] textbox \"Expiry\" empty required",
+        "[3] textbox \"CVC\" empty required",
+        "[4] textbox \"Name on card\" empty",
+        "[5] button \"Save card\"",
+        "[6] link \"Back\""
+      ]
+    },
+    {
+      "name": "a provider's card frame under a billing heading (Stripe Elements)",
+      "host": "console.example.test",
+      "path": "/billing",
+      "lines": [
+        "sign card-frame",
+        "heading \"Billing\"",
+        "text \"Add a card to raise your limits.\"",
+        "[1] button \"Save\"",
+        "[2] link \"Back\""
+      ]
+    },
+    {
+      "name": "create greyed under an upgrade heading",
+      "host": "app.example.test",
+      "path": "/settings/api-keys",
+      "lines": [
+        "heading \"API keys\"",
+        "heading \"Upgrade your plan to create more keys\"",
+        "[1] button \"Create API key\" disabled",
+        "[2] button \"See plans\"",
+        "row \"default key <masked> created 3 days ago\""
+      ]
+    }
+  ]
+}

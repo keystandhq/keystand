@@ -1,0 +1,49 @@
+{
+  "format": 1,
+  "site": "postmark",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "keyTypes": [
+    {
+      "id": "postmark.server",
+      "site": "postmark",
+      "displayName": "Postmark server/account token",
+      "secret": true,
+      "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+      "prefixes": [],
+      "length": {
+        "min": 36,
+        "max": 36
+      },
+      "alphabet": "hex",
+      "structural": "-",
+      "prefixCollisions": [],
+      "needsContext": "UUID: env var only",
+      "envVars": [
+        "POSTMARK_SERVER_TOKEN",
+        "POSTMARK_API_TOKEN",
+        "POSTMARK_ACCOUNT_TOKEN"
+      ],
+      "brief": "briefs/postmark.json",
+      "recipe": null,
+      "display": {
+        "shape": "FULL_VALUE",
+        "confidence": "docs"
+      },
+      "shownOnce": false,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "docs",
+      "sources": [
+        "https://postmarkapp.com/support/article/1008-what-are-the-account-and-server-api-tokens"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 36,
+            "fill": "feedface-0000-4000-8000-feedface0000"
+          }
+        ]
+      }
+    }
+  ]
+}

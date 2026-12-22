@@ -1,0 +1,79 @@
+{
+  "format": "keystand.page/1",
+  "site": "friendli",
+  "name": "FriendliAI",
+  "category": "llm-inference",
+  "what": "FriendliAI runs AI models fast on hosted model APIs or dedicated GPUs for agents and production apps.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "FriendliAI is an inference cloud built to run AI models fast and reliably at scale. Teams use it to power agents and production apps through hosted model APIs or dedicated GPUs, leaving the inference infrastructure to FriendliAI.",
+      "Run `keystand get friendli` to open FriendliAI in your browser, create a personal API key, and save `FRIENDLI_TOKEN` to your .env or vault while your AI agent never sees the secret. Keystand can sign up for you if you allow it in settings; otherwise you make the account and handle any payment yourself."
+    ],
+    "sources": [
+      "https://friendli.ai/suite/setting/keys",
+      "https://friendli.ai/docs/guides/serverless/templates"
+    ],
+    "fetchedAt": "2026-12-17"
+  },
+  "ideas": {
+    "value": [
+      "A fast coding assistant in your terminal that streams replies from a FriendliAI hosted model.",
+      "A customer support triage agent that classifies incoming tickets and drafts responses using FriendliAI.",
+      "A batch document summarizer that reads a folder of notes and writes structured summaries with FriendliAI."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-17"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": null,
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the FriendliAI API free?",
+      "a": "We could not confirm whether FriendliAI offers a free tier from our latest check. Visit the FriendliAI pricing page for current free allowances and plan details."
+    },
+    {
+      "q": "How much does the FriendliAI API cost?",
+      "a": "Current token and GPU rates were not confirmed in our latest fetch. Check the FriendliAI pricing page for up-to-date model API and dedicated GPU pricing."
+    },
+    {
+      "q": "How long does it take to get a FriendliAI API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get friendli`."
+    }
+  ],
+  "seo": {
+    "title": "FriendliAI API key: is it free? Pricing and how to get one",
+    "description": "Get a FriendliAI API key in 5 dashboard steps or one Keystand command. Check FriendliAI pricing to see current rates and whether a free option applies.",
+    "h1": "FriendliAI API key"
+  },
+  "steps": {
+    "value": [
+      "Open the [FriendliAI API keys page](https://friendli.ai/suite/setting/keys) and sign in with email, Google, or GitHub.",
+      "If prompted during setup, click **Skip for now**.",
+      "Click **Create Personal API Key**.",
+      "Enter a name for the key and click **Create Key**.",
+      "Copy the new key and save it as `FRIENDLI_TOKEN` (it is shown only once)."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-17",
+    "confidence": "recipe"
+  },
+  "related": [
+    "fireworks",
+    "together",
+    "groq",
+    "deepinfra"
+  ],
+  "review": "approved"
+}

@@ -1,0 +1,123 @@
+{
+  "kind": "terms",
+  "variants": [
+    {
+      "name": "reducto: terms box, names prefilled",
+      "host": "app.example.test",
+      "path": "/onboarding",
+      "lines": [
+        "[1] button \"Show testimonial from Sam Example\"",
+        "[2] button \"Show testimonial from Alex Example\"",
+        "[3] textbox \"First name\" filled",
+        "[4] textbox \"Last name\" filled",
+        "[5] checkbox \"I agree to the Terms of Service and Privacy Policy.\" unticked required",
+        "[6] link \"Terms of Service\"",
+        "[7] link \"Privacy Policy\"",
+        "[8] button \"Continue\" disabled"
+      ]
+    },
+    {
+      "name": "roboflow: confirm sign up",
+      "host": "app.example.test",
+      "path": "/signup/confirm",
+      "lines": [
+        "heading \"Confirm sign up\"",
+        "[1] checkbox \"I accept the Terms of Service\" unticked required",
+        "[2] checkbox \"Send me product updates and tips\" unticked",
+        "[3] button \"Confirm sign up\" disabled"
+      ]
+    },
+    {
+      "name": "soniox: complete sign up",
+      "host": "console.example.test",
+      "path": "/complete",
+      "lines": [
+        "heading \"Complete sign up\"",
+        "text \"Signed in as <email>\"",
+        "[1] checkbox \"I have read and agree to the Terms and Conditions and Privacy Policy\" unticked",
+        "[2] button \"Complete sign up\""
+      ]
+    },
+    {
+      "name": "terms dialog",
+      "host": "dash.example.test",
+      "path": "/home",
+      "lines": [
+        "heading \"Updated terms\" (dialog)",
+        "[1] checkbox \"I agree to the User Agreement and Acceptable Use Policy\" unticked required (dialog \"Updated terms\")",
+        "[2] button \"Continue\" disabled (dialog \"Updated terms\")"
+      ]
+    },
+    {
+      "name": "runcrate: terms and age box",
+      "host": "app.example.test",
+      "path": "/signup/complete",
+      "lines": [
+        "heading \"Almost done\"",
+        "[1] checkbox \"I agree to the Terms of Service\" unticked required",
+        "[2] checkbox \"I confirm that I am 18 years of age or older\" unticked required",
+        "[3] button \"Complete sign up\" disabled"
+      ]
+    },
+    {
+      "name": "roboflow live 2026-12-18: confirm your account info, box unticked",
+      "host": "app.example.test",
+      "path": "/login",
+      "lines": [
+        "heading \"Confirm Your Account Info\"",
+        "text \"I agree to the\"",
+        "[1] link \"Example\"",
+        "[2] checkbox \"I agree to the Terms of Service, Credit Terms and Privacy Policy\" unticked",
+        "[3] link \"Terms of Service\"",
+        "[4] link \"Credit Terms\"",
+        "[5] link \"Privacy Policy\"",
+        "[6] button \"Cancel\"",
+        "[7] button \"Continue\" disabled",
+        "[8] link \"Forum\"",
+        "[9] link \"Status\""
+      ]
+    },
+    {
+      "name": "roboflow live 2026-12-18: the same page once the box is ticked",
+      "host": "app.example.test",
+      "path": "/login",
+      "lines": [
+        "heading \"Confirm Your Account Info\"",
+        "text \"I agree to the\"",
+        "[1] link \"Example\"",
+        "[2] checkbox \"I agree to the Terms of Service, Credit Terms and Privacy Policy\" ticked",
+        "[3] link \"Terms of Service\"",
+        "[4] link \"Credit Terms\"",
+        "[5] link \"Privacy Policy\"",
+        "[6] button \"Cancel\"",
+        "[7] button \"Continue\"",
+        "[8] link \"Forum\"",
+        "[9] link \"Status\""
+      ]
+    },
+    {
+      "name": "railway live 2026-12-19: a terms dialog over the tokens page, Dismiss and Agree and continue (Dismiss does not close it)",
+      "host": "app.example.test",
+      "path": "/account/tokens",
+      "lines": [
+        "sign cover",
+        "heading \"Terms of Service\" (dialog)",
+        "heading \"Terms of Service and Acceptable Use Policy\" (dialog)",
+        "text \"API Tokens\"",
+        "text \"You have no tokens yet\"",
+        "text \"Welcome to Example\"",
+        "text \"You must accept the Terms of Service and Acceptable Use Policy before you can use Example.\"",
+        "[1] link \"dashboard\"",
+        "[2] button \"\"",
+        "[3] link \"account\"",
+        "[4] textbox \"\" filled",
+        "[5] combobox \"\" empty",
+        "[6] button \"\"",
+        "[7] button \"Dismiss\" (dialog \"Terms of Service\")",
+        "[8] link \"Terms of Service\" (dialog \"Terms of Service\")",
+        "[9] link \"Acceptable Use Policy\" (dialog \"Terms of Service\")",
+        "[10] button \"Agree and continue\" (dialog \"Terms of Service\")"
+      ]
+    }
+  ]
+}

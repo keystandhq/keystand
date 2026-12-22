@@ -1,0 +1,89 @@
+{
+  "format": "keystand.page/1",
+  "site": "sentry",
+  "name": "Sentry",
+  "category": "observability",
+  "what": "Sentry is an error and performance monitoring platform that tracks application crashes, logs, and tracing.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Sentry watches your application for crashes and performance traces: when code breaks, you get the exact error details to fix it. Token management has a sharp edge: organization tokens are shown only once, while personal tokens cannot change permissions after creation.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. From your terminal, `keystand get sentry` opens the dashboard, creates the token, and saves SENTRY_AUTH_TOKEN to your environment file so your AI agent never touches the raw secret."
+    ],
+    "sources": [
+      "https://sentry.io/pricing/",
+      "https://docs.sentry.io/account/auth-tokens/"
+    ],
+    "fetchedAt": "2026-12-08"
+  },
+  "ideas": {
+    "value": [
+      "Alert our team when crash rates spike after a new production deploy.",
+      "Trace slow database queries and API calls across microservices.",
+      "Log unhandled exceptions in background workers with stack traces."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-08"
+  },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "List your organizations",
+      "code": "curl -H \"Authorization: Bearer $SENTRY_AUTH_TOKEN\" \\\n  https://sentry.io/api/0/organizations/"
+    },
+    "source": "https://docs.sentry.io/api/auth.md",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "free": "One user gets 5,000 errors and 5M spans each month.",
+      "cardRequired": null,
+      "paidWhen": "When you need more volume than the free Developer plan includes, or need more than one user.",
+      "paidFrom": "$29/mo",
+      "summary": "Sentry has a free Developer plan for one user, and paid plans start at $29/mo for teams."
+    },
+    "source": "https://sentry.io/pricing/",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "steps": {
+    "value": [
+      "Sign in at [sentry.io](https://sentry.io/auth/login/).",
+      "Open **Auth Tokens** ([sentry.io/settings/account/api/auth-tokens/](https://sentry.io/settings/account/api/auth-tokens/)).",
+      "Click **Create New Token**, give it a name, and select scopes like **Read**.",
+      "Click **Create Token** and copy the key."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "related": [
+    "logfire",
+    "posthog",
+    "langfuse",
+    "linear"
+  ],
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
+    {
+      "q": "Is the Sentry API free?",
+      "a": "Yes. Sentry has a free Developer plan for one user that includes 5,000 errors and 5M spans each month."
+    },
+    {
+      "q": "How much does the Sentry API cost?",
+      "a": "The Developer plan is free for one user. Paid plans start at $29/mo for the Team tier with unlimited users."
+    },
+    {
+      "q": "How long does it take to get a Sentry API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get sentry`."
+    }
+  ],
+  "seo": {
+    "title": "Sentry API key: free tier, pricing and how to get one",
+    "description": "Sentry has a free Developer plan, and paid plans start at $29/mo. Create your account and let Keystand create and save your API key in one command.",
+    "h1": "Sentry API key"
+  }
+}

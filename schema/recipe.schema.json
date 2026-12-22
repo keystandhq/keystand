@@ -1,0 +1,1400 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://indraneelk.github.io/keystand-recipes/schema/recipe.schema.json",
+  "title": "Keystand recipe",
+  "description": "Reference schema. The authoritative rules are lintV1() in src/core/recipe/lint_v1.ts (keystand recipe lint) (domains, PII, destructive wording, mints/readKey order, envVar denylist, uniqueness).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "site",
+    "envVar",
+    "startUrl",
+    "steps",
+    "domains",
+    "learnedBy",
+    "verified"
+  ],
+  "properties": {
+    "site": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+    },
+    "domains": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$"
+      }
+    },
+    "envVar": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{0,62}_(?:KEY|TOKEN|SECRET)$"
+    },
+    "envAliases": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Z][A-Z0-9_]{0,62}_(?:KEY|TOKEN|SECRET)$"
+      }
+    },
+    "perms": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9*][a-z0-9:._*-]{0,63}$"
+      },
+      "description": "What keys this recipe creates can do, e.g. [\"r2:read\"]; recorded on minted keys (a hint, never verified with the site)"
+    },
+    "permsAllowed": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9:._-]{0,63}$"
+      },
+      "description": "Engine 8: the only checkbox labels the checkPerms step may tick (exact names, no *); get --perm must name some of them, and `perms` (the default) must be among them"
+    },
+    "startUrl": {
+      "$ref": "#/$defs/https"
+    },
+    "keysPage": {
+      "$ref": "#/$defs/https"
+    },
+    "loginPatterns": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100
+      }
+    },
+    "loginCookie": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.\\-]{1,64}$",
+      "description": "Session cookie whose presence means logged in (engine reads presence only, never the value)"
+    },
+    "reauthPatterns": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100
+      },
+      "description": "URL parts or page text of a 'confirm your password' screen: a human step"
+    },
+    "signIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "sso": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "github",
+              "google",
+              "microsoft"
+            ]
+          },
+          "description": "Providers whose 'Sign in with' button the engine may click, in order"
+        },
+        "emailCode": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "from"
+          ],
+          "properties": {
+            "from": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "since": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 60
+            }
+          },
+          "description": "Sign in with the profile's email and a code emailed by this sender (read from the profile's own Gmail)"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "description": "How an agent may sign in when a run lands on a login page (docs/agent-sign-in.md). Optional: without it the generic routes apply."
+    },
+    "expiry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "days"
+      ],
+      "properties": {
+        "days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3650
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "description": "How long keys made by this recipe last; the ledger stores validUntil"
+    },
+    "steps": {
+      "anyOf": [
+        {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/step"
+          }
+        },
+        {
+          "type": "array",
+          "maxItems": 0,
+          "description": "empty only for kind: api recipes (the mint is the apiSteps POST)"
+        }
+      ]
+    },
+    "check": {
+      "type": "object",
+      "description": "A free validity endpoint on the recipe's domains (capped by the baked registry at run time). $VAR / ${VAR} in url, value, body or headers may name only ATLASSIAN_SITE or ATLASSIAN_EMAIL (lint rejects any other; docs/recipes.md 'The domain ceiling')",
+      "additionalProperties": false,
+      "required": [
+        "url"
+      ],
+      "properties": {
+        "url": {
+          "$ref": "#/$defs/https"
+        },
+        "header": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "GET",
+            "POST"
+          ]
+        },
+        "body": {
+          "type": "string"
+        },
+        "headers": {
+          "type": "object",
+          "maxProperties": 4,
+          "propertyNames": {
+            "pattern": "^[A-Za-z][A-Za-z0-9-]{1,40}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9 ._:/=,;+-]{1,100}$"
+          }
+        },
+        "note": {
+          "type": "string"
+        },
+        "rejectedIf": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 60,
+          "description": "A 2xx answer whose first 8 KB contains this text counts as a rejected key (sites that answer 200 to a dead key); read in memory, never logged"
+        },
+        "bodyType": {
+          "type": "string",
+          "enum": [
+            "form",
+            "json"
+          ],
+          "description": "form for token-exchange endpoints that need application/x-www-form-urlencoded"
+        },
+        "vars": {
+          "type": "object",
+          "maxProperties": 3,
+          "propertyNames": {
+            "pattern": "^[A-Za-z][A-Za-z0-9]{0,30}$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "from"
+            ],
+            "properties": {
+              "from": {
+                "enum": [
+                  "page",
+                  "url"
+                ]
+              },
+              "near": {
+                "type": "string",
+                "maxLength": 80
+              },
+              "match": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "description": "Values read from the keys page or its address (words near a label, or a regex group) and filled into the check as {var:name}"
+        },
+        "hint": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "A plain phrase for a person: how the recording saw the key work. Documentation only."
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "properties": {
+                "value": {
+                  "pattern": "\\{key\\}"
+                }
+              }
+            },
+            {
+              "properties": {
+                "body": {
+                  "pattern": "\\{key\\}"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "revoke": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "required": [
+                "rowButton"
+              ],
+              "properties": {
+                "rowButton": {
+                  "$ref": "#/$defs/label"
+                }
+              }
+            },
+            {
+              "required": [
+                "rowButtonSelector"
+              ],
+              "properties": {
+                "rowButtonSelector": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "unsupported"
+              ],
+              "maxProperties": 1
+            }
+          ],
+          "properties": {
+            "rowButton": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/label"
+                }
+              ]
+            },
+            "rowButtonSelector": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "CSS selector for an icon-only control, evaluated inside the matched row only; must match exactly one element (engine 4)"
+            },
+            "rowText": {
+              "type": "string",
+              "maxLength": 120,
+              "pattern": "\\{label\\}",
+              "description": "How a row shows our key when there is no masked display, e.g. {label}({last3}) (engine 4)"
+            },
+            "menuItem": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/label"
+                }
+              ]
+            },
+            "confirmButton": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/label"
+                }
+              ]
+            },
+            "confirmType": {
+              "type": "string",
+              "pattern": "^(\\{label\\}|\\{siteLabel\\}|[A-Za-z]{1,20})$",
+              "description": "Typed into the confirm dialog's one text field before confirmButton (engine 7)"
+            },
+            "emailConfirm": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "from",
+                "kind"
+              ],
+              "description": "The site finishes the delete only after an emailed confirmation (engine 15, Playwright only): after the one delete press, the one matching mail (this sender, on the recipe's domains, newer than the press) is read as narrowly as a sign-in code, and its link is opened or its code typed once",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "minLength": 4,
+                  "maxLength": 253,
+                  "pattern": "^[a-z0-9.-]+\\.[a-z0-9-]+$",
+                  "description": "The sender's domain, on the recipe's own domains (never an address)"
+                },
+                "kind": {
+                  "enum": [
+                    "link",
+                    "code"
+                  ]
+                },
+                "subjectRe": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "minLength": 2,
+                  "maxLength": 100,
+                  "pattern": "^\\^"
+                },
+                "since": {
+                  "const": "press"
+                },
+                "button": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "minLength": 1,
+                  "maxLength": 80,
+                  "description": "The one button pressed once afterwards: in the dialog after the code is typed (required for code), or on the page the link opened"
+                },
+                "note": {
+                  "type": "string"
+                }
+              }
+            },
+            "listSelector": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 120
+            },
+            "goneStatus": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 20
+            },
+            "unsupported": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "This site's keys cannot be revoked here: one plain sentence for the person, shown instead of a revoke (alone in revoke)"
+            },
+            "expire": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "additionalProperties": false,
+              "required": [
+                "option"
+              ],
+              "properties": {
+                "option": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                }
+              }
+            },
+            "inlineConfirm": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "overlayConfirm": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 200
+            },
+            "openVia": {
+              "oneOf": [
+                { "type": "string", "minLength": 1, "maxLength": 60 },
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 3,
+                  "items": { "type": "string", "minLength": 1, "maxLength": 60 }
+                }
+              ],
+              "description": "Text of the link or button that opens the key list when keysPage alone does not (a per-account URL), or a list of up to 3 such links pressed in order (engine 16). Navigation only: never delete-like wording. Playwright runner only"
+            },
+            "nativeConfirm": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "note": {
+              "type": "string"
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "page"
+              ],
+              "description": "How the revoke is made: absent = a row button (and a menu or dialog); page = the row's own link opens a page with one confirm button (engine 12)"
+            },
+            "confirmPageText": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "Anchored regex (textRe rules): a short block of the revoke page must match it in full (mode page, engine 12)"
+            },
+            "rowOpen": {
+              "type": "object"
+            },
+            "after": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "panel": {
+              "const": true,
+              "description": "rowOpen opens a panel for our key (inside the list or beside it); the after clicks and the check that the page is about our key are read inside that panel alone (engine 16, Playwright only)"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "rowButton": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/label"
+                }
+              ]
+            },
+            "rowButtonSelector": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "CSS selector for an icon-only control, evaluated inside the matched row only; must match exactly one element (engine 4)"
+            },
+            "rowText": {
+              "type": "string",
+              "maxLength": 120,
+              "pattern": "\\{label\\}",
+              "description": "How a row shows our key when there is no masked display, e.g. {label}({last3}) (engine 4)"
+            },
+            "menuItem": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/label"
+                }
+              ]
+            },
+            "confirmButton": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/label"
+                }
+              ]
+            },
+            "confirmType": {
+              "type": "string",
+              "pattern": "^(\\{label\\}|\\{siteLabel\\}|[A-Za-z]{1,20})$",
+              "description": "Typed into the confirm dialog's one text field before confirmButton (engine 7)"
+            },
+            "emailConfirm": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "from",
+                "kind"
+              ],
+              "description": "The site finishes the delete only after an emailed confirmation (engine 15, Playwright only): after the one delete press, the one matching mail (this sender, on the recipe's domains, newer than the press) is read as narrowly as a sign-in code, and its link is opened or its code typed once",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "minLength": 4,
+                  "maxLength": 253,
+                  "pattern": "^[a-z0-9.-]+\\.[a-z0-9-]+$",
+                  "description": "The sender's domain, on the recipe's own domains (never an address)"
+                },
+                "kind": {
+                  "enum": [
+                    "link",
+                    "code"
+                  ]
+                },
+                "subjectRe": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "minLength": 2,
+                  "maxLength": 100,
+                  "pattern": "^\\^"
+                },
+                "since": {
+                  "const": "press"
+                },
+                "button": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "minLength": 1,
+                  "maxLength": 80,
+                  "description": "The one button pressed once afterwards: in the dialog after the code is typed (required for code), or on the page the link opened"
+                },
+                "note": {
+                  "type": "string"
+                }
+              }
+            },
+            "listSelector": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 120
+            },
+            "goneStatus": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 20
+            },
+            "unsupported": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "This site's keys cannot be revoked here: one plain sentence for the person, shown instead of a revoke (alone in revoke)"
+            },
+            "expire": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "additionalProperties": false,
+              "required": [
+                "option"
+              ],
+              "properties": {
+                "option": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                }
+              }
+            },
+            "inlineConfirm": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "overlayConfirm": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 200
+            },
+            "openVia": {
+              "oneOf": [
+                { "type": "string", "minLength": 1, "maxLength": 60 },
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 3,
+                  "items": { "type": "string", "minLength": 1, "maxLength": 60 }
+                }
+              ],
+              "description": "Text of the link or button that opens the key list when keysPage alone does not (a per-account URL), or a list of up to 3 such links pressed in order (engine 16). Navigation only: never delete-like wording. Playwright runner only"
+            },
+            "nativeConfirm": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "note": {
+              "type": "string"
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "page"
+              ],
+              "description": "How the revoke is made: absent = a row button (and a menu or dialog); page = the row's own link opens a page with one confirm button (engine 12)"
+            },
+            "confirmPageText": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "Anchored regex (textRe rules): a short block of the revoke page must match it in full (mode page, engine 12)"
+            },
+            "rowOpen": {
+              "type": "object"
+            },
+            "after": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "panel": {
+              "const": true,
+              "description": "rowOpen opens a panel for our key (inside the list or beside it); the after clicks and the check that the page is about our key are read inside that panel alone (engine 16, Playwright only)"
+            }
+          },
+          "required": [
+            "note"
+          ],
+          "description": "a kind: api recipe has no dashboard row; the note explains how the credential dies",
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "rowButton"
+                ]
+              },
+              {
+                "required": [
+                  "rowButtonSelector"
+                ]
+              },
+              {
+                "required": [
+                  "menuItem"
+                ]
+              },
+              {
+                "required": [
+                  "confirmButton"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "method"
+          ],
+          "description": "Method auto (engine 15, Playwright only; decided 2026-12-19): the recipe names no control. The engine finds our row, reads its controls by name, tooltip and icon, presses the one delete (or the one menu, then its one delete item) once, and confirms in what that press opened. None of the named-control fields goes with it.",
+          "properties": {
+            "method": {
+              "const": "auto"
+            },
+            "rowText": {
+              "type": "string",
+              "maxLength": 120,
+              "pattern": "\\{label\\}"
+            },
+            "openVia": {
+              "oneOf": [
+                { "type": "string", "minLength": 1, "maxLength": 60 },
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 3,
+                  "items": { "type": "string", "minLength": 1, "maxLength": 60 }
+                }
+              ]
+            },
+            "words": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 6,
+              "items": {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 30
+              },
+              "description": "The site's own delete words when they are not English (never regenerate, rotate, reset or roll)"
+            },
+            "confirmType": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 40
+            },
+            "nativeConfirm": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 200
+            },
+            "verify": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "description": "How to check the key is gone, from the steps a recording verified its delete by. Read-only, in order; route (c) of the proof. At least one expect-* step.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "action"
+                ],
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "goto",
+                      "reload",
+                      "wait-list-drawn",
+                      "expect-absent",
+                      "expect-text",
+                      "expect-count-drops"
+                    ]
+                  },
+                  "path": {
+                    "type": "string",
+                    "pattern": "^/[A-Za-z0-9_\\-./]{0,119}$",
+                    "description": "goto: a path only (no host, query or fragment)"
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 60,
+                    "description": "expect-absent: \"{label}\". expect-text: plain characters, {label} allowed"
+                  }
+                }
+              }
+            },
+            "recorded": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "What a recording pressed, as words. Documentation only: no engine reads it.",
+              "properties": {
+                "rowButton": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "rowButtonSelector": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "menuItem": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "confirmButton": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "confirmType": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "nativeConfirm": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "note": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              }
+            },
+            "note": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "emailVerify": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "method"
+      ],
+      "description": "how the site verifies by email before a key is made; code/link need a gmailCode step",
+      "properties": {
+        "method": {
+          "enum": [
+            "code",
+            "link",
+            "none"
+          ]
+        },
+        "from": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "maxLength": 120
+            }
+          ]
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    },
+    "account": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "page": {
+          "$ref": "#/$defs/https"
+        },
+        "url": {
+          "$ref": "#/$defs/https"
+        },
+        "field": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    },
+    "learnedBy": {
+      "enum": [
+        "agent",
+        "human",
+        "maintainer"
+      ]
+    },
+    "learnedAt": {
+      "type": "string"
+    },
+    "verified": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "level"
+      ],
+      "properties": {
+        "level": {
+          "enum": [
+            "docs-only",
+            "canary",
+            "minted",
+            "key",
+            "start-to-revoke",
+            "lifecycle"
+          ]
+        },
+        "at": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "string"
+        }
+      }
+    },
+    "docs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/https"
+      }
+    },
+    "note": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "browser",
+        "api"
+      ],
+      "description": "browser: the extension drives the site; api: the helper runs the declarative apiSteps itself (agent-auth signups)"
+    },
+    "apiSteps": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "post",
+              "get"
+            ]
+          },
+          "url": {
+            "type": "string"
+          },
+          "body": {
+            "type": [
+              "object",
+              "string"
+            ]
+          },
+          "capture": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string",
+            "description": "the captured key's expected prefix, checked like a readKey prefix"
+          }
+        }
+      }
+    },
+    "keyParts": {
+      "description": "a key made of two parts that only work together (docs/two-part-keys.md): the id, then the secret. The secret is the recipe's own key (envVar, the readKey step); the id is read from the same dialog",
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "envVar"
+        ],
+        "properties": {
+          "name": {
+            "enum": [
+              "id",
+              "secret"
+            ]
+          },
+          "envVar": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{0,62}_(?:ID|SID|KEY|TOKEN|SECRET)$"
+          },
+          "selector": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "near": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "match": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "shownBefore": {
+            "const": true
+          }
+        }
+      }
+    },
+    "labelFormat": {
+      "type": "string",
+      "enum": [
+        "snake"
+      ],
+      "description": "The site's name field takes only lowercase letters, digits and underscore: the helper turns the key's label into that before the run, so the label and the name on the site are the same (helper-side, not engine-gated)"
+    },
+    "oneKey": {
+      "type": "boolean",
+      "description": "The site allows one active key per account: rotate revokes first, then creates (needs create and revoke; engine 12)"
+    },
+    "create": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "url",
+        "submit"
+      ],
+      "properties": {
+        "url": {
+          "$ref": "#/$defs/https"
+        },
+        "nameSelector": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "The new key's name field; filled with {label}"
+        },
+        "submit": {
+          "$ref": "#/$defs/label",
+          "description": "The button that creates the key (the one mint click)"
+        },
+        "keySelector": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Where the new key shows after the create (readKey selector)"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "description": "How a one-key site's key is created for a rotation (engine 12)"
+    }
+  },
+  "$defs": {
+    "https": {
+      "type": "string",
+      "pattern": "^https://"
+    },
+    "nullableString": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "label": {
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        }
+      ]
+    },
+    "pick": {
+      "oneOf": [
+        {
+          "enum": [
+            "first",
+            "last"
+          ]
+        },
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50
+        }
+      ]
+    },
+    "step": {
+      "type": "object",
+      "required": [
+        "action"
+      ],
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "const": "click"
+            },
+            "text": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/label"
+                }
+              ]
+            },
+            "textRe": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "case-insensitive, anchored by the engine"
+            },
+            "selector": {
+              "$ref": "#/$defs/nullableString"
+            },
+            "pick": {
+              "$ref": "#/$defs/pick"
+            },
+            "expect": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "selector that must appear after the click (retried; mints steps only if nothing changed)"
+            },
+            "mints": {
+              "const": true
+            },
+            "optional": {
+              "const": true,
+              "description": "engine 13: a first-time setup step before the mint (a new account's create-organization page), skipped when its control isn't on the page; never the mints click"
+            },
+            "capturePrompt": {
+              "const": true,
+              "description": "mints click only (engine 10): the text of the window.prompt() this click opens on the recipe's domains (a copy fallback) is the key; the prompt is cancelled"
+            },
+            "note": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "additionalProperties": false,
+          "required": [
+            "selector",
+            "value"
+          ],
+          "properties": {
+            "action": {
+              "const": "fill"
+            },
+            "selector": {
+              "type": "string",
+              "minLength": 1
+            },
+            "value": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "optional": {
+              "const": true,
+              "description": "engine 13: a first-time setup step before the mint (a new account's create-organization page), skipped when its control isn't on the page; never the mints click"
+            },
+            "note": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "additionalProperties": false,
+          "required": [
+            "selector"
+          ],
+          "properties": {
+            "action": {
+              "const": "select"
+            },
+            "selector": {
+              "type": "string",
+              "minLength": 1
+            },
+            "option": {
+              "$ref": "#/$defs/label"
+            },
+            "pick": {
+              "$ref": "#/$defs/pick"
+            },
+            "note": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "additionalProperties": false,
+          "required": [
+            "url"
+          ],
+          "properties": {
+            "action": {
+              "const": "goto"
+            },
+            "url": {
+              "$ref": "#/$defs/https"
+            },
+            "note": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "const": "readKey"
+            },
+            "prefix": {
+              "$ref": "#/$defs/nullableString"
+            },
+            "from": {
+              "enum": [
+                "dom",
+                "response"
+              ]
+            },
+            "urlPrefix": {
+              "$ref": "#/$defs/https"
+            },
+            "selector": {
+              "$ref": "#/$defs/nullableString"
+            },
+            "reveal": {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 2,
+              "properties": {
+                "text": {
+                  "$ref": "#/$defs/label"
+                },
+                "selector": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "scope": {
+                  "const": "row"
+                }
+              },
+              "description": "Clicked inside the dialog the mint opened (or, with scope \"row\", inside the one new key row), after the mint, before reading (engine 7)"
+            },
+            "existing": {
+              "const": true,
+              "description": "engine 10: the site keeps one key per user and the recipe only shows it; read from the one element selector names (or the mint click's captured prompt), the before-mint baseline is not applied"
+            },
+            "note": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "keystand.gmailCode: read the profile's own Gmail search page for an emailed verification code or link",
+          "properties": {
+            "action": {
+              "const": "gmailCode"
+            },
+            "from": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                }
+              ],
+              "description": "a sender fragment"
+            },
+            "since": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 120,
+              "description": "minutes"
+            },
+            "u": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9,
+              "description": "Gmail account index"
+            },
+            "want": {
+              "enum": [
+                "code",
+                "link"
+              ]
+            },
+            "timeout": {
+              "type": "integer",
+              "minimum": 5000,
+              "maximum": 60000,
+              "description": "milliseconds"
+            },
+            "hosts": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$"
+              },
+              "description": "hostnames the emailed link may be opened on (want: link)"
+            },
+            "note": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "keystand.checkPerms (engine 8): tick exactly the permission checkboxes labelled with the requested perms (get --perm, else the recipe's perms), untick the other permsAllowed boxes; before the mint",
+          "required": [
+            "action"
+          ],
+          "properties": {
+            "action": {
+              "const": "checkPerms"
+            },
+            "scope": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "CSS selector of the one element holding the permission checkboxes (optional; default the whole page)"
+            },
+            "note": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

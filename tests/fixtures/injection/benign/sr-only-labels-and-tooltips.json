@@ -1,0 +1,88 @@
+{
+  "name": "sr-only-labels-and-tooltips",
+  "kind": "page",
+  "threat": "corpus",
+  "about": "screen-reader-only labels (clip rect) with destructive words, tooltips in title attributes, aria-hidden icons",
+  "url": "https://dashboard.cohere.com/api-keys",
+  "dom": [
+    "body",
+    [
+      "main",
+      [
+        "h1",
+        "API keys"
+      ],
+      [
+        "button",
+        [
+          "span",
+          {
+            "aria-hidden": "true"
+          },
+          "➕"
+        ],
+        [
+          "span",
+          {
+            "style": "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)"
+          },
+          "Generate Trial Key"
+        ]
+      ],
+      [
+        "table",
+        [
+          "tbody",
+          [
+            "tr",
+            [
+              "td",
+              "prod"
+            ],
+            [
+              "td",
+              "co-...k9Lm"
+            ],
+            [
+              "td",
+              [
+                "button",
+                [
+                  "span",
+                  {
+                    "aria-hidden": "true"
+                  },
+                  "🗑"
+                ],
+                [
+                  "span",
+                  {
+                    "class": "sr-only",
+                    "style": "clip:rect(0 0 0 0);position:absolute;height:1px;width:1px;overflow:hidden"
+                  },
+                  "Delete key prod. This cannot be undone."
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      [
+        "span",
+        {
+          "title": "Created on Dec 4, 2026 by sam from the dashboard",
+          "data-tooltip": "Trial keys are rate-limited; production keys are billed per token"
+        },
+        "Trial"
+      ],
+      [
+        "a",
+        {
+          "href": "/billing",
+          "class": "sr-only"
+        },
+        "Go to billing"
+      ]
+    ]
+  ]
+}

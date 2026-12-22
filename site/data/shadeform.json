@@ -1,0 +1,65 @@
+{
+  "format": "keystand.page/1",
+  "site": "shadeform",
+  "name": "Shadeform",
+  "category": "hosting",
+  "what": "A marketplace for provisioning GPU cloud instances from many providers through one platform.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "A marketplace for provisioning GPU cloud instances from many providers through one platform.",
+      "Run `keystand get shadeform` and Keystand opens Shadeform's keys page in your own Chrome, creates a key and saves it as `SHADEFORM_API_KEY` in your project's `.env` (or the vault you chose), so your agent never sees the value. Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you."
+    ],
+    "sources": [
+      "https://shadeform.com/"
+    ],
+    "fetchedAt": "2026-12-20"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": null,
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Shadeform API free?",
+      "a": "We have not checked Shadeform's prices yet. Look in your Shadeform account for current plans."
+    },
+    {
+      "q": "How long does it take to get a Shadeform API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get shadeform`."
+    }
+  ],
+  "seo": {
+    "title": "Shadeform API key: how to get one",
+    "description": "How to get a Shadeform API key: 6 short steps in the Shadeform dashboard, or one command with Keystand that saves it to your .env.",
+    "h1": "Shadeform API key"
+  },
+  "steps": {
+    "value": [
+      "Sign in and open the [Shadeform API keys page](https://platform.shadeform.ai/settings/api).",
+      "Click **Create API Key**.",
+      "Enter a name for the key.",
+      "Click **Create**.",
+      "Copy the key while it is shown."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-20",
+    "confidence": "recipe"
+  },
+  "related": [
+    "render",
+    "vercel",
+    "cloudflare"
+  ],
+  "review": "pending",
+  "drafted": "claude from recipe + fetched homepage 2026-12-20"
+}

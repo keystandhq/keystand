@@ -1,0 +1,75 @@
+{
+  "format": "keystand.page/1",
+  "site": "xata",
+  "name": "Xata",
+  "category": "database",
+  "what": "Xata is a hosted database platform with an API for storing, querying and managing application data.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Xata gives developers a hosted database with an API so apps can store and query data without running database servers by hand. You manage your API keys from the Xata console and can set an expiration window when you create one.",
+      "Running `keystand get xata` opens the Xata console in your browser, creates a new key, and saves it as `XATA_API_KEY` without exposing it to your AI agent. Keystand can sign up for you if you allow it in settings; otherwise you make the account, and any payment stays with you."
+    ],
+    "sources": [],
+    "fetchedAt": "2026-12-17"
+  },
+  "ideas": {
+    "value": [
+      "Build a feedback form that saves submissions to a Xata database and lists recent entries.",
+      "Create a small inventory tracker that reads and updates product records in Xata.",
+      "Add a bookmark manager that stores saved links and tags in Xata."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-17"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": null,
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Xata API free?",
+      "a": "We could not verify current free tier details from Xata's pricing page. Check Xata's website for the latest free plan options."
+    },
+    {
+      "q": "How much does the Xata API cost?",
+      "a": "We could not confirm current pricing from Xata's pricing page. Check Xata's website for up-to-date plan rates and limits."
+    },
+    {
+      "q": "How long does it take to get a Xata API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get xata`."
+    }
+  ],
+  "seo": {
+    "title": "Xata API key: is it free? Pricing and how to get one",
+    "description": "How to get a Xata API key in 5 dashboard steps or one command with keystand get xata. Check Xata's site for current pricing and plan options.",
+    "h1": "Xata API key"
+  },
+  "steps": {
+    "value": [
+      "Open the [Xata API keys page](https://console.xata.io/account/api-keys) in your console.",
+      "Click **New API Key**.",
+      "Enter a name for the key and choose an expiration such as **No expiration** or **1 month**.",
+      "Click **Create API key**.",
+      "Copy the key and save it as `XATA_API_KEY`."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-17",
+    "confidence": "recipe"
+  },
+  "related": [
+    "neon",
+    "supabase",
+    "convex"
+  ],
+  "review": "approved"
+}

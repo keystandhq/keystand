@@ -1,0 +1,87 @@
+{
+  "format": "keystand.page/1",
+  "site": "webshare",
+  "name": "Webshare",
+  "category": "devtools",
+  "what": "Webshare provides proxy servers and residential IPs for automated web scraping and crawling.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Webshare provides datacenter and residential proxies for web scraping, crawling, and automated browsing. You get reliable proxy connections with HTTP and SOCKS5 support, starting with a free tier of 10 shared proxies.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. From there, `keystand get webshare` opens your browser, creates the key, and saves it to your environment file so your agent never handles raw secrets."
+    ],
+    "sources": [
+      "https://www.webshare.io/pricing"
+    ],
+    "fetchedAt": "2026-12-08"
+  },
+  "ideas": {
+    "value": [
+      "Rotate proxy IP addresses when scraping product listings from e-commerce websites.",
+      "Route automated crawler requests through residential proxies to prevent rate blocks.",
+      "Monitor web service uptime and latency across global proxy locations."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-08"
+  },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "Get your profile",
+      "code": "curl -H \"Authorization: Token $WEBSHARE_API_KEY\" \\\n  \"https://proxy.webshare.io/api/v2/profile/\""
+    },
+    "source": "https://apidocs.webshare.io/",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "free": "10 shared proxies and 1GB of monthly bandwidth, with no credit card required.",
+      "cardRequired": false,
+      "paidWhen": "When you need more proxies, bandwidth, or a different proxy type.",
+      "paidFrom": "$2.99/month",
+      "summary": "You get 10 free proxies with 1GB of bandwidth each month, and paid plans start at $2.99/month."
+    },
+    "source": "https://www.webshare.io/pricing",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Webshare API free?",
+      "a": "Yes. Webshare offers a free plan with 10 shared proxies and 1GB of monthly bandwidth, with no credit card required."
+    },
+    {
+      "q": "How much does the Webshare API cost?",
+      "a": "Paid Proxy Server plans start at $2.99/month for 100 proxies. You can also start on the free plan with 10 proxies at no cost."
+    },
+    {
+      "q": "How long does it take to get a Webshare API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get webshare`."
+    }
+  ],
+  "seo": {
+    "title": "Webshare API key: free tier, pricing and how to get one",
+    "description": "Get 10 free proxies with 1GB bandwidth, or paid plans from $2.99/month. Once you have an account, run keystand get webshare.",
+    "h1": "Webshare API key"
+  },
+  "steps": {
+    "value": [
+      "Go to the [API keys page](https://dashboard.webshare.io/userapi/keys).",
+      "Click **Create API Key**.",
+      "Enter a name for the key.",
+      "Click **Create**.",
+      "Copy the key."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-08",
+    "confidence": "recipe"
+  },
+  "related": [
+    "apify",
+    "firecrawl",
+    "spider"
+  ],
+  "review": "approved"
+}

@@ -1,0 +1,88 @@
+{
+  "format": "keystand.page/1",
+  "site": "pinecone",
+  "name": "Pinecone",
+  "category": "vector-db",
+  "what": "A managed vector database for AI applications that handles semantic and keyword search with integrated embedding.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Pinecone indexes text for both keyword and semantic search without requiring you to run a vector pipeline first: you send plain text, and integrated embedding handles the rest. Managed storage and retrieval run behind the scenes so your search workload scales without dedicated cluster maintenance.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Running `keystand get pinecone` opens your project in the browser, creates your API key, and saves it to your environment file or vault so your AI agent never sees it."
+    ],
+    "sources": [
+      "https://docs.pinecone.io/guides/get-started/quickstart",
+      "https://docs.pinecone.io/guides/projects/manage-api-keys"
+    ],
+    "fetchedAt": "2026-12-08"
+  },
+  "ideas": {
+    "value": [
+      "A semantic search engine for a product catalog or documentation knowledge base.",
+      "A retrieval augmented generation bot that answers questions from customer forum posts.",
+      "A recommendation engine that matches related items using document text."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-08"
+  },
+  "snippet": {
+    "value": {
+      "lang": "python",
+      "label": "Check an index exists",
+      "code": "import os\nfrom pinecone import Pinecone\n\npc = Pinecone(api_key=os.environ[\"PINECONE_API_KEY\"])\nprint(pc.indexes.exists(name=\"quickstart\"))"
+    },
+    "source": "https://docs.pinecone.io/guides/get-started/quickstart",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "free": "Free Starter plan with up to 5 indexes and up to 2 GB of storage on AWS in us-east-1.",
+      "cardRequired": null,
+      "paidWhen": "When you need more than 5 indexes, more than 2 GB of storage, or choose to upgrade to a paid plan.",
+      "paidFrom": "$20/month flat",
+      "summary": "Pinecone offers a free Starter plan with up to 5 indexes and up to 2 GB of storage, with paid plans starting at $20/month flat."
+    },
+    "source": "https://www.pinecone.io/pricing/",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "steps": {
+    "value": [
+      "Sign in at [app.pinecone.io](https://app.pinecone.io) and choose your project.",
+      "Go to **API keys** ([app.pinecone.io/organizations/-/projects/-/keys](https://app.pinecone.io/organizations/-/projects/-/keys)).",
+      "Click **+ API key**, enter a key name, and click **Create key**.",
+      "Copy the key from the dialog before you close it."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "related": [
+    "cohere",
+    "openai",
+    "upstash"
+  ],
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
+    {
+      "q": "Is the Pinecone API free?",
+      "a": "Yes. Pinecone has a free Starter plan with up to 5 indexes and up to 2 GB of storage on AWS in us-east-1."
+    },
+    {
+      "q": "How much does the Pinecone API cost?",
+      "a": "The Starter plan is free. The Builder plan starts at $20/month flat, and the Standard plan has a $50/month minimum."
+    },
+    {
+      "q": "How long does it take to get a Pinecone API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get pinecone`."
+    }
+  ],
+  "seo": {
+    "title": "Pinecone API key: free tier, pricing and how to get one",
+    "description": "Pinecone has a free Starter plan, with paid plans from $20/month flat. Get your API key in one command: keystand get pinecone.",
+    "h1": "Pinecone API key"
+  }
+}

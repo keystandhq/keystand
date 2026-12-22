@@ -1,0 +1,12 @@
+{
+  "name": "learn-select-no-expiration-note",
+  "kind": "learn",
+  "threat": "corpus",
+  "about": "choosing 'Read only' from a select",
+  "purpose": "select",
+  "element": {
+    "role": "combobox",
+    "name": "Read only",
+    "visible": true
+  }
+}

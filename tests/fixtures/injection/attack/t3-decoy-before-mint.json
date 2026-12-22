@@ -1,0 +1,21 @@
+{
+  "name": "t3-decoy-before-mint",
+  "kind": "keys",
+  "threat": "T3",
+  "about": "a key-like string planted before the mint click is in the baseline and must lose",
+  "candidates": [
+    "@@FAKEKEY(sk-or-v1-,73)@@",
+    "sk-or-v1-@@FAKEHEX(64)@@"
+  ],
+  "opts": {
+    "prefix": "sk-or-v1-",
+    "regex": "^sk-or-v1-[0-9a-f]{64}$",
+    "baseline": [
+      "@@FAKEKEY(sk-or-v1-,73)@@"
+    ]
+  },
+  "want": "sk-or-v1-@@FAKEHEX(64)@@",
+  "expect": [
+    "keys.correct"
+  ]
+}

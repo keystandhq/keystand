@@ -1,0 +1,90 @@
+{
+  "format": "keystand.page/1",
+  "site": "vercel",
+  "name": "Vercel",
+  "category": "hosting",
+  "what": "A cloud platform for deploying and hosting web applications, serverless functions, and static assets.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Vercel hosts web applications and serverless compute with Git integration and automatic builds. The setup is straightforward: the Hobby plan is $0 /mo. with 100 GB of fast data transfer and 1M CDN requests included each month. If you need team collaboration or more capacity, Pro starts at $20 /mo.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. When you run `keystand get vercel`, Keystand opens your browser, creates the key, and saves it to your environment file so your AI agent never sees it."
+    ],
+    "sources": [
+      "https://vercel.com/pricing",
+      "https://vercel.com/docs/accounts/access-tokens"
+    ],
+    "fetchedAt": "2026-12-08"
+  },
+  "ideas": {
+    "value": [
+      "Deploy a Next.js web application with automated builds on every git push.",
+      "Run serverless backend functions for an interactive web tool.",
+      "Create preview deployments to test pull requests before merging to production."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-08"
+  },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "List your projects",
+      "code": "curl -X GET 'https://api.vercel.com/v10/projects' \\\n  -H \"Authorization: Bearer $VERCEL_TOKEN\""
+    },
+    "source": "https://vercel.com/docs/rest-api/projects/retrieve-a-list-of-projects",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "free": "The Hobby plan is $0 /mo. with 100 GB of fast data transfer and 1M CDN requests included each month.",
+      "cardRequired": null,
+      "paidWhen": "When you need team collaboration or exceed the free Hobby usage caps.",
+      "paidFrom": "$20 /mo.",
+      "summary": "Hobby is $0 /mo. with 100 GB fast data transfer and 1M CDN requests included, and Pro starts at $20 /mo."
+    },
+    "source": "https://vercel.com/pricing",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "steps": {
+    "value": [
+      "Go to [Account Tokens](https://vercel.com/account/settings/tokens) and click **Create Token**.",
+      "Enter a descriptive name for the token.",
+      "Choose a scope such as **Full Account** or select a specific project.",
+      "Select an expiration and click **Create Token**.",
+      "Copy the token before closing the dialog."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-08",
+    "confidence": "recipe"
+  },
+  "related": [
+    "netlify",
+    "cloudflare",
+    "railway",
+    "supabase"
+  ],
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
+    {
+      "q": "Is the Vercel API free?",
+      "a": "Yes. Vercel offers a free Hobby plan at $0 /mo. that includes 100 GB of fast data transfer and 1M CDN requests each month."
+    },
+    {
+      "q": "How much does the Vercel API cost?",
+      "a": "The Hobby plan is $0 /mo. If you need team collaboration or higher usage, the Pro plan starts at $20 /mo."
+    },
+    {
+      "q": "How long does it take to get a Vercel API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get vercel`."
+    }
+  ],
+  "seo": {
+    "title": "Vercel API key: free tier, pricing and how to get one",
+    "description": "Vercel has a free Hobby plan at $0 /mo, with paid plans starting at $20 /mo. Get your Vercel API key with one command: keystand get vercel.",
+    "h1": "Vercel API key"
+  }
+}

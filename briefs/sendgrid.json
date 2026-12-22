@@ -1,0 +1,167 @@
+{
+  "format": "keystand.brief/1",
+  "site": "sendgrid",
+  "name": "Twilio SendGrid",
+  "updated": "2026-12-05",
+  "domains": {
+    "value": {
+      "official": [
+        "sendgrid.com",
+        "app.sendgrid.com",
+        "api.sendgrid.com",
+        "www.twilio.com"
+      ],
+      "docs": []
+    },
+    "source": "https://www.twilio.com/docs/sendgrid/ui/account-and-settings/api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs live on www.twilio.com/docs/sendgrid. EU regional subuser API host is api.eu.sendgrid.com (noted, not in the list)."
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://app.sendgrid.com/settings/api_keys",
+      "loginUrl": "https://app.sendgrid.com/login"
+    },
+    "source": "https://www.twilio.com/docs/sendgrid/ui/account-and-settings/api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Settings > API Keys > Create API Key. Needs login."
+  },
+  "keyTypes": {
+    "value": {
+      "types": [
+        {
+          "kind": "admin",
+          "name": "Full Access key",
+          "what": "All endpoints with full access to the account."
+        },
+        {
+          "kind": "project",
+          "name": "Custom (restricted) access key",
+          "what": "Pick endpoints and access levels per key."
+        },
+        {
+          "kind": "other",
+          "name": "Billing Access key",
+          "what": "Billing endpoints only; billing calls need a separate key."
+        },
+        {
+          "kind": "other",
+          "name": "Email Address Validation key",
+          "what": "Read on the reporting console plus full on validation endpoints."
+        }
+      ],
+      "preferForAgents": "project"
+    },
+    "source": "https://www.twilio.com/docs/sendgrid/ui/account-and-settings/api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "For an agent: Custom access with only mail.send (or the needed scopes). Docs name the option 'Custom Access'; the older 'Restricted' term is not used on this page. API: omitting scopes on create gives Full Access."
+  },
+  "keyFormat": {
+    "value": {
+      "prefix": "SG.",
+      "regex": "^SG\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$",
+      "length": null
+    },
+    "source": "https://www.twilio.com/docs/sendgrid/api-reference/api-keys/create-api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs only show the shape SG.xxxxxxxx.yyyyyyyy; the 22-char.43-char segment lengths are not in docs."
+  },
+  "shownOnce": {
+    "value": true,
+    "source": "https://www.twilio.com/docs/sendgrid/ui/account-and-settings/api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs: the Console displays the API key only once at creation; deleted or unknown keys cannot be recovered."
+  },
+  "perms": {
+    "value": {
+      "model": "scopes",
+      "options": [
+        "Full Access",
+        "Custom Access (per endpoint, per access level)",
+        "Billing Access",
+        "Email Address Validation Access"
+      ],
+      "keystand": {
+        "perm all": "Full Access",
+        "scope": "Custom Access with the listed scopes, e.g. mail.send"
+      }
+    },
+    "source": "https://www.twilio.com/docs/sendgrid/ui/account-and-settings/api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "A key cannot exceed the creator's own permissions. Accounts are limited to 100 keys."
+  },
+  "expiry": {
+    "value": {
+      "options": [],
+      "default": null,
+      "neverExpires": true
+    },
+    "source": "https://www.twilio.com/docs/sendgrid/ui/account-and-settings/api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs do not mention key expiration; keys appear to live until deleted. Not stated explicitly."
+  },
+  "envVars": {
+    "value": {
+      "primary": "SENDGRID_API_KEY"
+    },
+    "source": "https://www.twilio.com/docs/sendgrid/for-developers/sending-email/quickstart-nodejs",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Quickstart uses SENDGRID_API_KEY (an example name; SDKs take the key as an argument)."
+  },
+  "check": {
+    "value": {
+      "url": "https://api.sendgrid.com/v3/scopes",
+      "method": "GET",
+      "header": "Authorization",
+      "value": "Bearer {key}",
+      "valid": [
+        200
+      ],
+      "invalid": [
+        401
+      ]
+    },
+    "source": "https://www.twilio.com/docs/sendgrid/api-reference/api-key-permissions/retrieve-a-list-of-scopes-for-which-this-user-has-access",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Returns the scopes of the calling key. Invalid code seen with a bogus key on 2026-12-05. Docs say a 401 means no authorization to view scopes; they do not say 401 for a bad key explicitly."
+  },
+  "revoke": {
+    "value": {
+      "where": "https://app.sendgrid.com/settings/api_keys",
+      "how": "Action menu > Delete API Key; calls with the key are then rejected. By API: DELETE /v3/api_keys/{api_key_id} returns 204."
+    },
+    "source": "https://www.twilio.com/docs/sendgrid/api-reference/api-keys/delete-api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Deletion cannot be undone."
+  },
+  "managementApi": {
+    "value": {
+      "exists": true,
+      "docs": "https://www.twilio.com/docs/sendgrid/api-reference/api-keys/create-api-keys",
+      "needs": "POST /v3/api_keys (body: name, scopes; response has api_key once) using a key that has permission to manage API keys. Needs an existing parent key."
+    },
+    "source": "https://www.twilio.com/docs/sendgrid/api-reference/api-keys/create-api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "apiMint candidate: POST /v3/api_keys, returns api_key and api_key_id. Docs do not name the exact scope needed to manage keys."
+  },
+  "tos": {
+    "value": {
+      "automation": "Not reviewed: no SendGrid terms page was read for this brief."
+    },
+    "source": "https://www.twilio.com/docs/sendgrid/ui/account-and-settings/api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "notes": "Docs do not state a price or rate limit for GET /v3/scopes. Not all pages on www.twilio.com were read for subuser behaviour."
+}

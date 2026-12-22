@@ -1,0 +1,79 @@
+{
+  "format": "keystand.page/1",
+  "site": "pollinations",
+  "name": "Pollinations",
+  "category": "image-video",
+  "what": "Pollinations gives you one API for generating text, images, video, audio, realtime voice, and embeddings.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Pollinations puts text, image, video, audio, realtime voice, and embeddings behind a single API. Instead of wiring up separate providers for each media type, you can call models across all of them from one account and manage your keys on the Pollinations dashboard.",
+      "Run keystand get pollinations to open the keys page in your browser, create a secret key, and save it straight to your .env or vault without exposing it to your AI agent. Keystand can sign up for you if you allow it in settings; otherwise you make the account and handle any payment."
+    ],
+    "sources": [
+      "https://gen.pollinations.ai/docs",
+      "https://enter.pollinations.ai/keys"
+    ],
+    "fetchedAt": "2026-12-17"
+  },
+  "ideas": {
+    "value": [
+      "Build a script that takes a blog post draft and generates a matching cover image and spoken audio summary.",
+      "Create a small web tool that turns short text prompts into images or video clips and saves them locally.",
+      "Write a local search tool that generates embeddings for your markdown notes and answers questions with a text model."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-17"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": null,
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Pollinations API free?",
+      "a": "We could not confirm current free-tier terms from a pricing page. Check Pollinations directly for the latest plan details and limits."
+    },
+    {
+      "q": "How much does the Pollinations API cost?",
+      "a": "We could not verify current rates from a dedicated pricing page. Check Pollinations directly for the latest pricing before you start."
+    },
+    {
+      "q": "How long does it take to get a Pollinations API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get pollinations`."
+    }
+  ],
+  "seo": {
+    "title": "Pollinations API key: is it free? Pricing and how to get one",
+    "description": "Get a Pollinations API key for text, image, video, and audio models. Check Pollinations for current pricing, or run one Keystand command to create it.",
+    "h1": "Pollinations API key"
+  },
+  "steps": {
+    "value": [
+      "Sign in and open the [Pollinations keys page](https://enter.pollinations.ai/keys).",
+      "Click **Secret** and then click **Create**.",
+      "Enter a name for the key.",
+      "Click **Create** to generate the key.",
+      "Copy the key right away, since the dialog shows it once, and save it as POLLINATIONS_API_KEY."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-17",
+    "confidence": "recipe"
+  },
+  "related": [
+    "replicate",
+    "fal",
+    "openrouter",
+    "together"
+  ],
+  "review": "approved"
+}

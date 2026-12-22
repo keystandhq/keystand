@@ -1,0 +1,46 @@
+{
+  "format": "keystand.brief/1",
+  "site": "contentful",
+  "name": "Contentful",
+  "updated": "2026-12-08",
+  "domains": {
+    "value": {
+      "official": [
+        "contentful.com"
+      ]
+    },
+    "source": "https://app.contentful.com/account/profile/",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://app.contentful.com/account/profile/",
+      "loginUrl": "https://app.contentful.com/login"
+    },
+    "source": "https://app.contentful.com/account/profile/",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs",
+    "note": "To be confirmed live in a learning run."
+  },
+  "envVars": {
+    "value": {
+      "primary": "CONTENTFUL_MANAGEMENT_ACCESS_TOKEN"
+    },
+    "source": "https://www.contentful.com/developers/docs/references/content-management-api/",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "check": {
+    "value": {
+      "url": "https://api.contentful.com/spaces",
+      "method": "GET",
+      "header": "Authorization",
+      "value": "Bearer {key}"
+    },
+    "source": "https://www.contentful.com/developers/docs/references/content-management-api/",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs",
+    "note": "To be verified live before the recipe is signed."
+  }
+}

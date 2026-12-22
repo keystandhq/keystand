@@ -1,0 +1,69 @@
+{
+  "format": "keystand.brief/1",
+  "site": "parallel",
+  "name": "Parallel",
+  "updated": "2026-12-08",
+  "domains": {
+    "value": {
+      "official": [
+        "platform.parallel.ai",
+        "parallel.ai",
+        "api.parallel.ai"
+      ]
+    },
+    "source": "https://platform.parallel.ai/settings?tab=api-keys",
+    "fetchedAt": "2026-12-08",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-08"
+    }
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://platform.parallel.ai/settings?tab=api-keys",
+      "loginUrl": "https://platform.parallel.ai/"
+    },
+    "source": "https://platform.parallel.ai/settings?tab=api-keys",
+    "fetchedAt": "2026-12-08",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-08"
+    },
+    "note": "Settings -> API Keys tab. Create new API key modal -> API Key Details modal with full key."
+  },
+  "keyFormat": {
+    "value": {
+      "prefix": null,
+      "note": "Random base62 token, rows show Bm****last4"
+    },
+    "source": "https://platform.parallel.ai/settings?tab=api-keys",
+    "fetchedAt": "2026-12-08",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-08"
+    }
+  },
+  "envVars": {
+    "value": {
+      "primary": "PARALLEL_API_KEY"
+    },
+    "source": "https://docs.parallel.ai/",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "check": {
+    "value": {
+      "url": "https://api.parallel.ai/v1/models",
+      "method": "GET",
+      "header": "Authorization",
+      "value": "Bearer {key}"
+    },
+    "source": "https://docs.parallel.ai/",
+    "fetchedAt": "2026-12-08",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-08"
+    },
+    "note": "GET /v1/models returns 200 with models list, 401 on bogus key."
+  }
+}

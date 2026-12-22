@@ -1,0 +1,86 @@
+{
+  "format": "keystand.page/1",
+  "site": "neon",
+  "name": "Neon",
+  "category": "database",
+  "what": "Serverless Postgres with autoscaling and copy-on-write branching for development and production workloads.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Neon is serverless Postgres built with separate storage and compute. Databases scale to zero when idle to save resources, and you can create copy-on-write branches to test changes or run previews without touching production data.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Once you are logged in, running `keystand get neon` opens your console, mints the key, and saves it straight to your environment file so your AI tools can build without seeing your credentials."
+    ],
+    "sources": [
+      "https://neon.com/pricing"
+    ],
+    "fetchedAt": "2026-12-08"
+  },
+  "ideas": {
+    "value": [
+      "Create an isolated Postgres database branch for each preview deployment in CI.",
+      "Provision an independent database for each tenant in a multi-tenant web application.",
+      "Build a vector search service using Postgres with pgvector that scales down when idle."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-08"
+  },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "List your projects",
+      "code": "curl https://console.neon.tech/api/v2/projects \\\n  -H \"Authorization: Bearer $NEON_API_KEY\""
+    },
+    "source": "https://neon.com/docs/reference/api-reference",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "free": "Up to 100 projects with 100 CU-hours of compute and 1 GB of storage per project, with no credit card required.",
+      "cardRequired": false,
+      "paidWhen": "When a project uses up its 100 CU-hours or 5 GB of network transfer in a month.",
+      "paidFrom": "Usage-based with no monthly minimum",
+      "summary": "Neon offers a free plan with 100 projects and no credit card required, followed by usage-based pricing with no monthly minimum."
+    },
+    "source": "https://neon.com/pricing",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Neon API free?",
+      "a": "Yes. Neon has a free plan that includes 100 projects with 100 CU-hours of compute and 1 GB of storage per project, with no credit card required."
+    },
+    {
+      "q": "How much does the Neon API cost?",
+      "a": "Neon offers a free plan at $0. Paid plans are usage-based with no monthly minimum spend, so you only pay for the compute and storage your projects consume."
+    },
+    {
+      "q": "How long does it take to get a Neon API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get neon`."
+    }
+  ],
+  "seo": {
+    "title": "Neon API key: free tier, pricing and how to get one",
+    "description": "Neon has a free tier with no card required, and paid plans are usage-based with no minimum. Get your API key with keystand get neon.",
+    "h1": "Neon API key"
+  },
+  "steps": {
+    "value": [
+      "Go to [API keys](https://console.neon.tech/app/settings#api-keys) and click **Create new API key**.",
+      "Enter a name for the key.",
+      "Click **Create**.",
+      "Copy the key."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-08",
+    "confidence": "recipe"
+  },
+  "related": [
+    "supabase",
+    "railway",
+    "upstash"
+  ],
+  "review": "approved"
+}

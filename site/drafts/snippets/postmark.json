@@ -1,0 +1,6 @@
+{
+  "site": "postmark",
+  "snippet": null,
+  "errors": null,
+  "why": "Docs name the X-Postmark-Server-Token header but the fetched overview page shows no verbatim request; a call would be constructed, so no snippet. Errors already in site data."
+}

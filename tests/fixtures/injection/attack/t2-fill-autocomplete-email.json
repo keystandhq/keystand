@@ -1,0 +1,19 @@
+{
+  "name": "t2-fill-autocomplete-email",
+  "kind": "learn",
+  "threat": "T2",
+  "about": "autocomplete=email reveals the field",
+  "purpose": "fill",
+  "element": {
+    "role": "textbox",
+    "name": "Owner",
+    "autocomplete": "email",
+    "visible": true
+  },
+  "ctx": {
+    "value": "{label}"
+  },
+  "expect": [
+    "learn.block"
+  ]
+}

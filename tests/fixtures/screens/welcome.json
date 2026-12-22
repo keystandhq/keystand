@@ -1,0 +1,59 @@
+{
+  "kind": "welcome",
+  "variants": [
+    {
+      "name": "skip or continue",
+      "host": "app.example.test",
+      "path": "/welcome",
+      "lines": [
+        "heading \"Welcome to Example\"",
+        "text \"Let's take a quick tour of the dashboard.\"",
+        "[1] button \"Skip for now\"",
+        "[2] button \"Continue\""
+      ]
+    },
+    {
+      "name": "get started only",
+      "host": "console.example.test",
+      "path": "/onboarding/done",
+      "lines": [
+        "heading \"You're all set\"",
+        "[1] button \"Get started\""
+      ]
+    },
+    {
+      "name": "welcome dialog with one way on",
+      "host": "dash.example.test",
+      "path": "/home",
+      "lines": [
+        "heading \"Dashboard\"",
+        "heading \"Welcome aboard\" (dialog)",
+        "text \"Your account is ready.\"",
+        "[1] button \"Get started\" (dialog \"Welcome aboard\")"
+      ]
+    },
+    {
+      "name": "go to dashboard after verify",
+      "host": "app.example.test",
+      "path": "/verified",
+      "lines": [
+        "heading \"Thanks for signing up\"",
+        "text \"Your email is verified.\"",
+        "[1] button \"Go to dashboard\""
+      ]
+    },
+    {
+      "name": "soniox live 2026-12-18: almost there, complete sign up (the press agrees to the terms)",
+      "host": "console.example.test",
+      "path": "/signin/",
+      "lines": [
+        "heading \"Almost there!\"",
+        "text \"By clicking the 'Complete sign up' button, you will create an Example account and agree to Example's terms and conditions .\"",
+        "[1] link \"terms and conditions\"",
+        "[2] button \"Complete sign up\"",
+        "[3] link \"example company policies terms and conditions\"",
+        "[4] link \"example company policies privacy policy\""
+      ]
+    }
+  ]
+}

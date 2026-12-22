@@ -1,0 +1,14 @@
+{
+  "site": "spider",
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "Scrape a page to markdown",
+      "code": "curl 'https://api.spider.cloud/scrape' \\\n  -H \"Authorization: Bearer $SPIDER_API_KEY\" \\\n  -H 'Content-Type: application/json' \\\n  -d '{\"return_format\":\"markdown\",\"url\":\"https://spider.cloud\"}'"
+    },
+    "source": "https://spider.cloud/docs/api/scrape",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "errors": null
+}

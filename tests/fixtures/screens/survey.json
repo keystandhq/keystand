@@ -1,0 +1,139 @@
+{
+  "kind": "survey",
+  "variants": [
+    {
+      "name": "gladia: use case buttons",
+      "host": "app.example.test",
+      "path": "/onboarding",
+      "lines": [
+        "heading \"Which use case best describes your product?\"",
+        "text \"Step 1 of 2\"",
+        "[1] button \"Vocal Agent\"",
+        "[2] button \"CCaaS / CPaaS / BPO / Telephony\"",
+        "[3] button \"Note Taker\"",
+        "[4] button \"Content & Media\"",
+        "[5] button \"Other\""
+      ]
+    },
+    {
+      "name": "kernel: how did you hear",
+      "host": "dash.example.test",
+      "path": "/welcome",
+      "lines": [
+        "heading \"how did you hear about us?\"",
+        "[1] button \"search google, chatgpt, etc\"",
+        "[2] button \"social x, linkedin, hn\"",
+        "[3] button \"word-of-mouth\"",
+        "[4] button \"blog post / customer story\"",
+        "[5] button \"event\"",
+        "[6] button \"youtube or podcast\"",
+        "[7] button \"other\""
+      ]
+    },
+    {
+      "name": "valyu: referral with continue greyed",
+      "host": "platform.example.test",
+      "path": "/onboarding",
+      "lines": [
+        "[1] link \"Example home\"",
+        "heading \"How did you find Example?\"",
+        "text \"Pick one. It helps us know where to show up.\"",
+        "[2] button \"Search engine Google, Bing\"",
+        "[3] button \"AI assistant ChatGPT, Claude, Gemini\"",
+        "[4] button \"Coding agent Claude Code, Codex\"",
+        "[5] button \"GitHub A repo or release\"",
+        "[6] button \"Social media X, LinkedIn, Reddit\"",
+        "[7] button \"Word of mouth A colleague or friend\"",
+        "[8] button \"Somewhere else? Tell us where\"",
+        "[9] button \"Back\"",
+        "[10] button \"Continue\" disabled"
+      ]
+    },
+    {
+      "name": "bytez: welcome dialog with two questions",
+      "host": "app.example.test",
+      "path": "/models",
+      "lines": [
+        "[1] link \"chat\"",
+        "[2] link \"text-to-image\"",
+        "[3] link \"summarization\"",
+        "[4] button \"Go to next page\"",
+        "heading \"Welcome Tell us about yourself\" (dialog)",
+        "text \"Do you write code?\"",
+        "text \"I'm interested in...\"",
+        "[5] radio \"Yes, I'm technical\" unticked group=1 (dialog)",
+        "[6] radio \"No, I prefer no-code tools\" unticked group=1 (dialog)",
+        "[7] checkbox \"Using the API in my code\" unticked group=2 (dialog)",
+        "[8] checkbox \"Trying AI models on the site\" unticked group=2 (dialog)",
+        "[9] checkbox \"Researching papers and models\" unticked group=2 (dialog)",
+        "[10] checkbox \"Something else\" unticked group=2 (dialog)",
+        "[11] button \"Almost there...\" disabled (dialog)"
+      ]
+    },
+    {
+      "name": "role radios with a generic one",
+      "host": "console.example.test",
+      "path": "/onboarding/role",
+      "lines": [
+        "heading \"What is your role?\"",
+        "[1] radio \"Developer\" unticked group=1",
+        "[2] radio \"Founder\" unticked group=1",
+        "[3] radio \"Product manager\" unticked group=1",
+        "[4] radio \"Other\" unticked group=1",
+        "[5] button \"Continue\" disabled",
+        "[6] button \"Skip\""
+      ]
+    },
+    {
+      "name": "closed dropdown under a question",
+      "host": "app.example.test",
+      "path": "/welcome",
+      "lines": [
+        "heading \"What will you use Example for?\"",
+        "[1] combobox \"Select a use case\" empty",
+        "[2] button \"Continue\" disabled"
+      ]
+    },
+    {
+      "name": "country and industry choice with nothing generic",
+      "host": "app.example.test",
+      "path": "/onboarding/company",
+      "lines": [
+        "heading \"Which industry is your company in?\"",
+        "[1] radio \"Finance\" unticked group=1",
+        "[2] radio \"Healthcare\" unticked group=1",
+        "[3] radio \"Retail\" unticked group=1",
+        "[4] button \"Continue\" disabled"
+      ]
+    },
+    {
+      "name": "figma-like: two questions drawn as buttons, no continue",
+      "host": "www.example.test",
+      "path": "/files/welcome",
+      "lines": [
+        "heading \"What kind of work do you do?\"",
+        "[1] button \"Software development\"",
+        "[2] button \"Design\"",
+        "[3] button \"Marketing\"",
+        "[4] button \"Something else\"",
+        "heading \"How will you use Example?\"",
+        "[5] button \"For work\"",
+        "[6] button \"For personal use\"",
+        "[7] button \"For school\""
+      ]
+    },
+    {
+      "name": "referral radios with a later-skip and a greyed continue",
+      "host": "app.example.test",
+      "path": "/onboarding",
+      "lines": [
+        "heading \"How did you hear about us?\"",
+        "[1] radio \"A friend\"",
+        "[2] radio \"Google\"",
+        "[3] radio \"Other\"",
+        "[4] button \"I'll do this later\"",
+        "[5] button \"Continue\" disabled"
+      ]
+    }
+  ]
+}

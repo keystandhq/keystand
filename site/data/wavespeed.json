@@ -1,0 +1,64 @@
+{
+  "format": "keystand.page/1",
+  "site": "wavespeed",
+  "name": "WaveSpeedAI",
+  "category": "image-video",
+  "what": "A single-API platform giving access to AI image, video, audio, and language models.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "A single-API platform giving access to AI image, video, audio, and language models.",
+      "Run `keystand get wavespeed` and Keystand opens WaveSpeedAI's keys page in your own Chrome, creates a key and saves it as `WAVESPEED_API_KEY` in your project's `.env` (or the vault you chose), so your agent never sees the value. Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you."
+    ],
+    "sources": [
+      "https://wavespeed.ai/"
+    ],
+    "fetchedAt": "2026-12-20"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": "https://wavespeed.ai/pricing",
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the WaveSpeedAI API free?",
+      "a": "We have not checked WaveSpeedAI's prices yet. See [WaveSpeedAI's pricing page](https://wavespeed.ai/pricing) for what is free today."
+    },
+    {
+      "q": "How long does it take to get a WaveSpeedAI API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get wavespeed`."
+    }
+  ],
+  "seo": {
+    "title": "WaveSpeedAI API key: how to get one",
+    "description": "How to get a WaveSpeedAI API key: 5 short steps in the WaveSpeedAI dashboard, or one command with Keystand that saves it to your .env.",
+    "h1": "WaveSpeedAI API key"
+  },
+  "steps": {
+    "value": [
+      "Sign in and open the [WaveSpeedAI API keys page](https://wavespeed.ai/accesskey).",
+      "Click **Create API key**.",
+      "Enter a name for the key.",
+      "Copy the key while it is shown."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-20",
+    "confidence": "recipe"
+  },
+  "related": [
+    "replicate",
+    "runway",
+    "bfl"
+  ],
+  "review": "pending",
+  "drafted": "claude from recipe + fetched homepage 2026-12-20"
+}

@@ -1,0 +1,62 @@
+{
+  "format": 1,
+  "site": "elevenlabs",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "keyTypes": [
+    {
+      "id": "elevenlabs.api",
+      "site": "elevenlabs",
+      "displayName": "ElevenLabs API key",
+      "secret": true,
+      "regex": "sk_[a-f0-9]{48}",
+      "prefixes": [
+        "sk_"
+      ],
+      "length": {
+        "min": 51,
+        "max": 51
+      },
+      "alphabet": "hex",
+      "prefixCollisions": [
+        "sk_ is also Stripe (sk_live_/sk_test_): the hex body tells them apart"
+      ],
+      "envVars": [
+        "ELEVENLABS_API_KEY",
+        "ELEVEN_API_KEY"
+      ],
+      "brief": "briefs/elevenlabs.json",
+      "recipe": "recipes/elevenlabs.json",
+      "display": {
+        "shape": "PREFIX_TAIL",
+        "tail": 4,
+        "api": "hint (format undocumented); Copy Key ID gives a HASH_ID",
+        "confidence": "unverified"
+      },
+      "shownOnce": true,
+      "listApi": {
+        "endpoint": "GET /v1/service-accounts/{id}/api-keys",
+        "fields": [
+          "name",
+          "hint",
+          "key_id",
+          "hashed_xi_api_key",
+          "permissions",
+          "is_disabled",
+          "expires_at_unix"
+        ]
+      },
+      "regexFrom": "format facts as documented by trufflehog detector (AGPL-3.0: fact only, regex re-authored)",
+      "confidence": "docs",
+      "sources": [
+        "https://elevenlabs.io/docs/api-reference/service-accounts/api-keys/list"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 51
+          }
+        ]
+      }
+    }
+  ]
+}

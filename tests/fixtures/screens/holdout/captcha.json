@@ -1,0 +1,56 @@
+{
+  "kind": "captcha",
+  "variants": [
+    {
+      "name": "Cloudflare interstitial before the login page",
+      "host": "console.example.test",
+      "path": "/login",
+      "lines": [
+        "sign captcha",
+        "heading \"console.example.test\"",
+        "heading \"Verify you are human by completing the action below.\"",
+        "[1] checkbox \"Verify you are human\" unticked (iframe)",
+        "text \"console.example.test needs to review the security of your connection before proceeding.\"",
+        "[2] link \"Cloudflare\"",
+        "[3] link \"Privacy\"",
+        "[4] link \"Terms\""
+      ]
+    },
+    {
+      "name": "reCAPTCHA image challenge opened over a sign-up form",
+      "host": "app.example.test",
+      "path": "/signup",
+      "lines": [
+        "sign captcha",
+        "sign cover",
+        "heading \"Create your account\"",
+        "[1] button \"Sign up with Google\"",
+        "[2] textbox \"Work email\" type=email filled required",
+        "[3] textbox \"Password\" type=password filled required",
+        "[4] checkbox \"I'm not a robot\" unticked (iframe)",
+        "[5] button \"Create account\"",
+        "text \"Select all images with traffic lights\"",
+        "[6] button \"Get a new challenge\" (iframe)",
+        "[7] button \"Get an audio challenge\" (iframe)",
+        "[8] button \"Help\" (iframe)",
+        "[9] button \"Verify\" (iframe)",
+        "[10] link \"Already have an account? Sign in\""
+      ]
+    },
+    {
+      "name": "hCaptcha security check page after submitting sign-in",
+      "host": "auth.example.test",
+      "path": "/challenge",
+      "lines": [
+        "sign captcha",
+        "heading \"One more step\"",
+        "text \"Please complete the security check to continue to your dashboard.\"",
+        "[1] checkbox \"I am human\" unticked (iframe)",
+        "[2] link \"Privacy\" (iframe)",
+        "[3] link \"Terms\" (iframe)",
+        "[4] button \"Continue\" disabled",
+        "[5] link \"Contact support\""
+      ]
+    }
+  ]
+}

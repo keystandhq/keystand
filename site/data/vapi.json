@@ -1,0 +1,65 @@
+{
+  "format": "keystand.page/1",
+  "site": "vapi",
+  "name": "Vapi",
+  "category": "speech",
+  "what": "A platform for building, deploying, and improving voice AI agents.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "A platform for building, deploying, and improving voice AI agents.",
+      "Run `keystand get vapi` and Keystand opens Vapi's keys page in your own Chrome, creates a key and saves it as `VAPI_API_KEY` in your project's `.env` (or the vault you chose), so your agent never sees the value. Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you."
+    ],
+    "sources": [
+      "https://vapi.ai/"
+    ],
+    "fetchedAt": "2026-12-20"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": "https://vapi.ai/pricing",
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Vapi API free?",
+      "a": "We have not checked Vapi's prices yet. See [Vapi's pricing page](https://vapi.ai/pricing) for what is free today."
+    },
+    {
+      "q": "How long does it take to get a Vapi API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get vapi`."
+    }
+  ],
+  "seo": {
+    "title": "Vapi API key: how to get one",
+    "description": "How to get a Vapi API key: 6 short steps in the Vapi dashboard, or one command with Keystand that saves it to your .env.",
+    "h1": "Vapi API key"
+  },
+  "steps": {
+    "value": [
+      "Sign in and open the [Vapi API keys page](https://dashboard.vapi.ai/org/api-keys).",
+      "Enter a name for the key.",
+      "Click **API Keys**.",
+      "Click **Add Key**.",
+      "Copy the key while it is shown."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-20",
+    "confidence": "recipe"
+  },
+  "related": [
+    "stability",
+    "deepgram",
+    "cartesia"
+  ],
+  "review": "pending",
+  "drafted": "claude from recipe + fetched homepage 2026-12-20"
+}

@@ -1,0 +1,367 @@
+{
+ "<<ROOT>>/tests/fixtures/bad/account-off-domain.json": [
+  [
+   "site: 'example' doesn't match the file name 'account-off-domain'",
+   "account.url: must be an https URL on ['example.com']"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/bad-cookie.json": [
+  [
+   "site: 'example' doesn't match the file name 'bad-cookie'",
+   "loginCookie: a cookie name (letters, digits, _ . -; up to 64)",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/bad-date-plus.json": [
+  [
+   "site: 'example' doesn't match the file name 'bad-date-plus'",
+   "steps[1].value: {date+N} needs 1 <= N <= 3650",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/bad-expiry.json": [
+  [
+   "site: 'example' doesn't match the file name 'bad-expiry'",
+   "expiry: {days: 1-3650} (how long a key made by this recipe lasts)",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/bad-level.json": [
+  [
+   "site: 'example' doesn't match the file name 'bad-level'",
+   "verified.level: one of ('docs-only', 'canary', 'minted', 'lifecycle')",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/bad-pick.json": [
+  [
+   "site: 'example' doesn't match the file name 'bad-pick'",
+   "steps[0].pick: \"first\", \"last\" or an index 0-50",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/catastrophic-regex.json": [
+  [
+   "site: 'example' doesn't match the file name 'catastrophic-regex'",
+   "steps[0].textRe: a repeated group must not contain a quantifier (catastrophic backtracking)",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/check-headers-key.json": [
+  [
+   "site: 'example' doesn't match the file name 'check-headers-key'",
+   "check.headers.X-Token: a literal value (letters, digits, spaces and . _ : / = , ; + -; at most 100)",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/check-headers-reserved.json": [
+  [
+   "site: 'example' doesn't match the file name 'check-headers-reserved'",
+   "check.headers: 'Cookie' isn't allowed (the client or check.header sets it)",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/check-no-key.json": [
+  [
+   "site: 'example' doesn't match the file name 'check-no-key'",
+   "check.value: must contain {key}",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/destructive-alternative.json": [
+  [
+   "site: 'example' doesn't match the file name 'destructive-alternative'",
+   "steps[0].text: destructive wording ('Delete all keys') outside revoke",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/destructive-click.json": [
+  [
+   "site: 'example' doesn't match the file name 'destructive-click'",
+   "steps[0].text: destructive wording ('Delete all keys') outside revoke",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/destructive-regex.json": [
+  [
+   "site: 'example' doesn't match the file name 'destructive-regex'",
+   "steps[0].textRe: destructive wording ('create|delete') outside revoke",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/digits-in-note.json": [
+  [
+   "site: 'example' doesn't match the file name 'digits-in-note'",
+   "note: contains a long digit run",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/email-in-note.json": [
+  [
+   "site: 'example' doesn't match the file name 'email-in-note'",
+   "verified.notes: contains an email address",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/envvar-github.json": [
+  [
+   "site: 'example' doesn't match the file name 'envvar-github'",
+   "envVar: must look like NAME_KEY / NAME_TOKEN / NAME_SECRET and not be a reserved name"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/envvar-path.json": [
+  [
+   "site: 'example' doesn't match the file name 'envvar-path'",
+   "envVar: must look like NAME_KEY / NAME_TOKEN / NAME_SECRET and not be a reserved name"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/fill-email.json": [
+  [
+   "site: 'example' doesn't match the file name 'fill-email'",
+   "steps[1].value: use {label}, {date}, {date+N} or a short literal (no @, URLs or key-like text)",
+   "steps[1].value: contains an email address",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/fill-url.json": [
+  [
+   "site: 'example' doesn't match the file name 'fill-url'",
+   "steps[1].value: use {label}, {date}, {date+N} or a short literal (no @, URLs or key-like text)",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/goto-off-domain.json": [
+  [
+   "site: 'example' doesn't match the file name 'goto-off-domain'",
+   "steps[0].url: must be an https URL on ['example.com']",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/http-start.json": [
+  [
+   "site: 'example' doesn't match the file name 'http-start'",
+   "startUrl: must be an https URL on ['example.com']",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/key-in-note.json": [
+  [
+   "site: 'example' doesn't match the file name 'key-in-note'",
+   "note: contains a key-like string",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/lookalike-domain.json": [
+  [
+   "site: 'example' doesn't match the file name 'lookalike-domain'",
+   "startUrl: must be an https URL on ['example.com']",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/no-domains.json": [
+  [
+   "missing 'domains'",
+   "site: 'example' doesn't match the file name 'no-domains'",
+   "domains: must be a non-empty list of hostnames",
+   "startUrl: must be an https URL on the recipe domains",
+   "keysPage: must be an https URL on the recipe domains",
+   "check.url: must be an https URL on the recipe domains",
+   "account.url: must be an https URL on the recipe domains",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/no-learnedby.json": [
+  [
+   "missing 'learnedBy'",
+   "site: 'example' doesn't match the file name 'no-learnedby'",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/no-mints.json": [
+  [
+   "site: 'example' doesn't match the file name 'no-mints'",
+   "steps: exactly one click must be marked mints:true (found 0)",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/off-domain-check.json": [
+  [
+   "site: 'example' doesn't match the file name 'off-domain-check'",
+   "check.url: must be an https URL on ['example.com']",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/readkey-before-mint.json": [
+  [
+   "site: 'example' doesn't match the file name 'readkey-before-mint'",
+   "steps: readKey must come after the mints step",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  [
+   "steps[2]: only clicks run after readKey; this step is ignored"
+  ]
+ ],
+ "<<ROOT>>/tests/fixtures/bad/recorder-url.json": [
+  [
+   "site: 'example' doesn't match the file name 'recorder-url'",
+   "steps[0]: unknown field 'url' for click",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/regex-lookahead.json": [
+  [
+   "site: 'example' doesn't match the file name 'regex-lookahead'",
+   "steps[0].textRe: only (?:...) groups are allowed",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/response-off-domain.json": [
+  [
+   "site: 'example' doesn't match the file name 'response-off-domain'",
+   "steps[3].urlPrefix: must be an https URL on ['example.com']",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/revoke-confirm-alias.json": [
+  [
+   "site: 'example' doesn't match the file name 'revoke-confirm-alias'",
+   "revoke: unknown field 'confirm' (use confirmButton)",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/shared-host-domain.json": [
+  [
+   "site: 'example' doesn't match the file name 'shared-host-domain'",
+   "domains: 'github.io' is shared hosting; list the site's own subdomain",
+   "startUrl: must be an https URL on ['github.io']",
+   "keysPage: must be an https URL on ['github.io']",
+   "check.url: must be an https URL on ['github.io']",
+   "account.url: must be an https URL on ['github.io']",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/site-mismatch.json": [
+  [
+   "site: must match ^[a-z0-9][a-z0-9_-]{0,63}$",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/two-mints.json": [
+  [
+   "site: 'example' doesn't match the file name 'two-mints'",
+   "steps: exactly one click must be marked mints:true (found 2)",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/unknown-action.json": [
+  [
+   "site: 'example' doesn't match the file name 'unknown-action'",
+   "steps[0]: action must be one of ['checkPerms', 'click', 'fill', 'gmailCode', 'goto', 'readKey', 'select']",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/unknown-field.json": [
+  [
+   "unknown field 'script'",
+   "site: 'example' doesn't match the file name 'unknown-field'",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/urlprefix-without-response.json": [
+  [
+   "site: 'example' doesn't match the file name 'urlprefix-without-response'",
+   "steps[3].urlPrefix: only with from: \"response\"",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/userinfo-url.json": [
+  [
+   "site: 'example' doesn't match the file name 'userinfo-url'",
+   "keysPage: must be an https URL on ['example.com']",
+   "keysPage: contains an email address",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/bad/uuid-in-note.json": [
+  [
+   "site: 'example' doesn't match the file name 'uuid-in-note'",
+   "note: contains a UUID",
+   "note: contains a long digit run",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/good/check-headers.json": [
+  [
+   "site: 'example' doesn't match the file name 'check-headers'",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/good/engine3.json": [
+  [
+   "site: 'example' doesn't match the file name 'engine3'",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/good/full.json": [
+  [
+   "site: 'example' doesn't match the file name 'full'",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/good/minimal.json": [
+  [
+   "site: 'example' doesn't match the file name 'minimal'",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ],
+ "<<ROOT>>/tests/fixtures/good/post-check.json": [
+  [
+   "site: 'example' doesn't match the file name 'post-check'",
+   "envVar: EXAMPLE_API_KEY is also used by account-off-domain.json"
+  ],
+  []
+ ]
+}

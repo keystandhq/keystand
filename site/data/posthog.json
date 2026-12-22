@@ -1,0 +1,91 @@
+{
+  "format": "keystand.page/1",
+  "site": "posthog",
+  "name": "PostHog",
+  "category": "observability",
+  "what": "An all-in-one developer platform combining product analytics, session replay, feature flags, error tracking, and AI observability.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "PostHog combines product analytics, session replay, and feature flags in one developer platform. Most teams use it without paying, supported by a free monthly allowance that requires no credit card. Once you cross the limits, usage stops until the next reset, and PostHog never shows your key again after creation.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Running `keystand get posthog` opens the site, creates your personal API key, and saves it to your environment file so your AI agent never sees the secret."
+    ],
+    "sources": [
+      "https://posthog.com/pricing",
+      "https://posthog.com/docs/api/personal-api-keys"
+    ],
+    "fetchedAt": "2026-12-09"
+  },
+  "ideas": {
+    "value": [
+      "Track custom user events and checkout funnels from your backend service.",
+      "Evaluate feature flags to roll out new features to specific user groups.",
+      "Capture application errors and link them to user sessions for debugging."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-09"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "free": "1M events for analytics, 5K session replays, and 1M feature flag requests every month, with no credit card needed.",
+      "cardRequired": false,
+      "paidWhen": "When you need more than the free tier limits, advanced features, or more projects.",
+      "paidFrom": "Pay-as-you-go",
+      "summary": "PostHog has a generous monthly free tier with no credit card required, then switches to pay-as-you-go."
+    },
+    "source": "https://posthog.com/pricing",
+    "fetchedAt": "2026-12-09",
+    "confidence": "docs"
+  },
+  "steps": {
+    "value": [
+      "Sign in and open **Personal API keys** ([us.posthog.com/settings/user-api-keys](https://us.posthog.com/settings/user-api-keys)).",
+      "Click **Create personal API key** and enter a name for the key.",
+      "Select an expiration like **30 days** or **Never**, then pick scopes or click **Select preset** to choose **Project & user management**.",
+      "Click **Create key** to create the key.",
+      "Copy the key value before leaving the page."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "related": [
+    "sentry",
+    "logfire",
+    "langfuse"
+  ],
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
+    {
+      "q": "Is the PostHog API free?",
+      "a": "Yes. PostHog includes a generous free monthly allowance of 1M analytics events, 5K session replays, and 1M feature flag requests with no credit card required."
+    },
+    {
+      "q": "How much does the PostHog API cost?",
+      "a": "PostHog is free within the monthly allowances. Beyond those limits, usage switches to pay-as-you-go based on what you use."
+    },
+    {
+      "q": "How long does it take to get a PostHog API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get posthog`."
+    }
+  ],
+  "seo": {
+    "title": "PostHog API key: free tier, pricing and how to get one",
+    "description": "PostHog has a free tier with no credit card required, then pay-as-you-go. Get your PostHog API key in one command: run keystand get posthog.",
+    "h1": "PostHog API key"
+  },
+  "errors": {
+    "value": [
+      {
+        "when": "invalid",
+        "sdk": "HTTP 401",
+        "text": "{\"type\": \"authentication_error\", \"code\": \"invalid_personal_api_key\", \"detail\": \"Invalid Personal API key.\"}"
+      }
+    ],
+    "source": "https://posthog.com/docs/api",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  }
+}

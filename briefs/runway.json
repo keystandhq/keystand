@@ -1,0 +1,68 @@
+{
+  "format": "keystand.brief/1",
+  "site": "runway",
+  "name": "Runway",
+  "updated": "2026-12-10",
+  "domains": {
+    "value": {
+      "official": [
+        "runwayml.com",
+        "dev.runwayml.com",
+        "runway.com",
+        "dev.runway.com",
+        "api.dev.runwayml.com"
+      ]
+    },
+    "source": "https://dev.runway.com/",
+    "fetchedAt": "2026-12-10",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-10"
+    }
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://dev.runway.com/",
+      "loginUrl": "https://app.runwayml.com/login"
+    },
+    "source": "https://dev.runway.com/",
+    "fetchedAt": "2026-12-10",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-10"
+    },
+    "note": "Dev portal at dev.runway.com -> New API key modal -> key_ secret shown once."
+  },
+  "keyFormat": {
+    "value": {
+      "prefix": "key_",
+      "note": "API secret key prefixed with key_ followed by 128 hex characters"
+    },
+    "source": "https://docs.dev.runwayml.com/api",
+    "fetchedAt": "2026-12-10",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-10"
+    }
+  },
+  "envVars": {
+    "value": {
+      "primary": "RUNWAYML_API_SECRET"
+    },
+    "source": "https://docs.dev.runwayml.com/api",
+    "fetchedAt": "2026-12-10",
+    "confidence": "docs"
+  },
+  "check": {
+    "value": {
+      "url": "https://api.dev.runwayml.com/v1/tasks",
+      "method": "GET",
+      "header": "Authorization",
+      "value": "Bearer {key}"
+    },
+    "source": "https://docs.dev.runwayml.com/api",
+    "fetchedAt": "2026-12-10",
+    "confidence": "docs",
+    "note": "GET /v1/tasks with Bearer token; 400 on invalid format"
+  }
+}

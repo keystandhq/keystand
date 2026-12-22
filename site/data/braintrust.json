@@ -1,0 +1,87 @@
+{
+  "format": "keystand.page/1",
+  "site": "braintrust",
+  "name": "Braintrust",
+  "category": "observability",
+  "what": "Braintrust is tracing, evaluation, and storage infrastructure for AI applications.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Braintrust provides tracing and evaluation tools to test AI applications and monitor what they do in production. You can run automated quality checks, track experiments, and inspect traces across your whole team.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. When you run `keystand get braintrust`, Keystand opens the dashboard in your browser, creates the key, and saves it directly to your environment so your coding agent never sees it."
+    ],
+    "sources": [
+      "https://www.braintrust.dev/pricing"
+    ],
+    "fetchedAt": "2026-12-08"
+  },
+  "ideas": {
+    "value": [
+      "Log and trace LLM calls to inspect errors and latency across production runs.",
+      "Run automated evaluations on new prompt versions against stored test datasets.",
+      "Score model outputs with custom evaluators to catch regressions before shipping."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-08"
+  },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "List your projects",
+      "code": "curl https://api.braintrust.dev/v1/project \\\n  -H \"Authorization: Bearer $BRAINTRUST_API_KEY\""
+    },
+    "source": "https://docs.braintrust.dev/reference/api",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "free": "10 Braintrust credits, 1 GB processed data, 10k scores, and 14-day retention at $0 / month with no credit card required.",
+      "cardRequired": false,
+      "paidWhen": "Once you exceed the included 10 Braintrust credits, 1 GB processed data, or upgrade to Pro at $249 / month.",
+      "paidFrom": "$249 / month",
+      "summary": "Braintrust is free to start with 10 credits and 1 GB processed data, and paid plans start at $249 / month."
+    },
+    "source": "https://www.braintrust.dev/pricing",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Braintrust API free?",
+      "a": "Yes. Braintrust offers a free Starter plan with 10 Braintrust credits, 1 GB processed data, and 10k scores per month, with no credit card required."
+    },
+    {
+      "q": "How much does the Braintrust API cost?",
+      "a": "The Starter tier is $0 / month. The Pro plan starts at $249 / month with 100 Braintrust credits, 5 GB processed data, and 50k scores."
+    },
+    {
+      "q": "How long does it take to get a Braintrust API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get braintrust`."
+    }
+  ],
+  "seo": {
+    "title": "Braintrust API key: free tier, pricing and how to get one",
+    "description": "Braintrust has a free tier with no credit card required. Paid plans start at $249 / month. Get your Braintrust API key with keystand get braintrust.",
+    "h1": "Braintrust API key"
+  },
+  "steps": {
+    "value": [
+      "Open the [API keys settings](https://www.braintrust.dev/app/settings?subroute=api-keys).",
+      "Click **API key**.",
+      "Enter a name for your key.",
+      "Click **Create**.",
+      "Copy the key."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-08",
+    "confidence": "recipe"
+  },
+  "related": [
+    "langfuse",
+    "logfire",
+    "posthog"
+  ],
+  "review": "approved"
+}

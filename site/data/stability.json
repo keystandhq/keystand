@@ -1,0 +1,76 @@
+{
+  "format": "keystand.page/1",
+  "site": "stability",
+  "name": "Stability AI",
+  "category": "speech",
+  "what": "Stability AI provides an API for generating and editing audio with Stable Audio.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Stability AI lets developers generate and edit audio with Stable Audio. Every successful request uses credits, with a limit of 150 requests in any 10-second window. Once you have a key, you can test requests right inside the docs playground.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account and handle any payment yourself. Run `keystand get stability` to create the key in your browser and save it as STABILITY_API_KEY without showing it to your AI agent."
+    ],
+    "sources": [
+      "https://platform.stability.ai/docs/api-reference"
+    ],
+    "fetchedAt": "2026-12-17"
+  },
+  "ideas": {
+    "value": [
+      "A script that generates custom background music tracks from text prompts for podcast intros.",
+      "A tool that creates sound effects from short descriptions for an indie game.",
+      "A CLI helper that edits and remixes existing audio clips using Stable Audio."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-17"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": null,
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Stability AI API free?",
+      "a": "The docs do not confirm a free tier, and each successful request consumes credits. Check the Stability AI pricing page to see if any free credits are included."
+    },
+    {
+      "q": "How much does the Stability AI API cost?",
+      "a": "Each successful request consumes credits, and the cost depends on the service. Check the Stability AI pricing page for current per-service rates."
+    },
+    {
+      "q": "How long does it take to get a Stability AI API key?",
+      "a": "Once you have an account, it is 4 short steps in the dashboard, or one command: `keystand get stability`."
+    }
+  ],
+  "seo": {
+    "title": "Stability AI API key: is it free? Pricing and how to get one",
+    "description": "Get a Stability AI API key in 3 steps or one command with Keystand. Requests use credits; check the pricing page for current rates.",
+    "h1": "Stability AI API key"
+  },
+  "steps": {
+    "value": [
+      "Open the [Stability AI API keys page](https://platform.stability.ai/dashboard/api-keys) and sign in.",
+      "Click **Create API Key**.",
+      "Copy the key and save it as STABILITY_API_KEY."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-17",
+    "confidence": "recipe"
+  },
+  "related": [
+    "elevenlabs",
+    "cartesia",
+    "fal",
+    "replicate"
+  ],
+  "review": "approved"
+}

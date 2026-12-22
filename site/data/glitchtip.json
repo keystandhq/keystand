@@ -1,0 +1,65 @@
+{
+  "format": "keystand.page/1",
+  "site": "glitchtip",
+  "name": "GlitchTip",
+  "category": "observability",
+  "what": "Open source error tracking software that collects application errors in real time, organizes them, and sends alerts.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Open source error tracking software that collects application errors in real time, organizes them, and sends alerts.",
+      "Run `keystand get glitchtip` and Keystand opens GlitchTip's keys page in your own Chrome, creates a key and saves it as `GLITCHTIP_AUTH_TOKEN` in your project's `.env` (or the vault you chose), so your agent never sees the value. Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you."
+    ],
+    "sources": [
+      "https://glitchtip.com/"
+    ],
+    "fetchedAt": "2026-12-20"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": "https://glitchtip.com/pricing",
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the GlitchTip API free?",
+      "a": "We have not checked GlitchTip's prices yet. See [GlitchTip's pricing page](https://glitchtip.com/pricing) for what is free today."
+    },
+    {
+      "q": "How long does it take to get a GlitchTip API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get glitchtip`."
+    }
+  ],
+  "seo": {
+    "title": "GlitchTip API key: how to get one",
+    "description": "How to get a GlitchTip API key: 6 short steps in the GlitchTip dashboard, or one command with Keystand that saves it to your .env.",
+    "h1": "GlitchTip API key"
+  },
+  "steps": {
+    "value": [
+      "Sign in and open the [GlitchTip API keys page](https://app.glitchtip.com/profile/auth-tokens).",
+      "Click **New token**.",
+      "Enter a name for the key.",
+      "Click **Create token**.",
+      "Copy the key while it is shown."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-20",
+    "confidence": "recipe"
+  },
+  "related": [
+    "posthog",
+    "comet",
+    "langfuse"
+  ],
+  "review": "pending",
+  "drafted": "claude from recipe + fetched homepage 2026-12-20"
+}

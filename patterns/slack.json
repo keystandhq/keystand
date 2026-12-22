@@ -1,0 +1,90 @@
+{
+  "format": 1,
+  "site": "slack",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "attribution": {
+    "gitleaks": "Copyright (c) 2019 Zachary Rice, MIT License, https://github.com/gitleaks/gitleaks/blob/master/config/gitleaks.toml"
+  },
+  "keyTypes": [
+    {
+      "id": "slack.bot",
+      "site": "slack",
+      "displayName": "Slack bot token",
+      "secret": true,
+      "regex": "xoxb-[0-9]{10,13}-[0-9]{10,13}-[A-Za-z0-9]{24}",
+      "prefixes": [
+        "xoxb-"
+      ],
+      "length": {
+        "min": 50,
+        "max": 60
+      },
+      "alphabet": "base62",
+      "structural": "-",
+      "prefixCollisions": [],
+      "envVars": [
+        "SLACK_BOT_TOKEN"
+      ],
+      "brief": "briefs/slack.json",
+      "recipe": null,
+      "display": {
+        "shape": "FULL_VALUE",
+        "confidence": "docs"
+      },
+      "shownOnce": false,
+      "listApi": null,
+      "regexFrom": "gitleaks (MIT) rule (tightened)",
+      "confidence": "docs",
+      "sources": [],
+      "notes": "numeric segments carry team/bot ids; auth.test (introspect) returns team and bot ids",
+      "selfTest": {
+        "matches": [
+          {
+            "len": 51,
+            "head": "1234567890-1234567890-"
+          }
+        ]
+      }
+    },
+    {
+      "id": "slack.app",
+      "site": "slack",
+      "displayName": "Slack app-level token",
+      "secret": true,
+      "regex": "xapp-[0-9]-[A-Z0-9]+-[0-9]+-[a-z0-9]+",
+      "prefixes": [
+        "xapp-"
+      ],
+      "length": {
+        "min": 30,
+        "max": 140
+      },
+      "alphabet": "base62",
+      "structural": "-",
+      "prefixCollisions": [],
+      "envVars": [
+        "SLACK_APP_TOKEN"
+      ],
+      "brief": "briefs/slack.json",
+      "recipe": null,
+      "display": {
+        "shape": "FULL_VALUE",
+        "confidence": "docs"
+      },
+      "shownOnce": null,
+      "listApi": null,
+      "regexFrom": "gitleaks (MIT) rule",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 60,
+            "head": "1-AFAKE0-1234567890-",
+            "fill": "feedface0"
+          }
+        ]
+      }
+    }
+  ]
+}

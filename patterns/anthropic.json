@@ -1,0 +1,151 @@
+{
+  "format": 1,
+  "site": "anthropic",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "attribution": {
+    "gitleaks": "Copyright (c) 2019 Zachary Rice, MIT License, https://github.com/gitleaks/gitleaks/blob/master/config/gitleaks.toml"
+  },
+  "keyTypes": [
+    {
+      "id": "anthropic.api",
+      "site": "anthropic",
+      "displayName": "Anthropic API key",
+      "secret": true,
+      "regex": "sk-ant-api03-[A-Za-z0-9_-]{93}AA",
+      "prefixes": [
+        "sk-ant-api03-"
+      ],
+      "length": {
+        "min": 108,
+        "max": 108
+      },
+      "alphabet": "base64url",
+      "fixedTail": "AA",
+      "entropyNotes": "every key ends in 'AA': a 4-char tail gives 2 random chars (12 bits)",
+      "prefixCollisions": [],
+      "envVars": [
+        "ANTHROPIC_API_KEY"
+      ],
+      "brief": "briefs/anthropic.json",
+      "recipe": "recipes/anthropic.json",
+      "display": {
+        "shape": "HEAD_TAIL",
+        "head": 3,
+        "tail": 4,
+        "maskChar": "...",
+        "example": "sk-ant-api03-A1B...zzAA",
+        "api": "partial_key_hint",
+        "confidence": "docs"
+      },
+      "shownOnce": true,
+      "listApi": {
+        "endpoint": "GET /v1/organizations/api_keys (admin key)",
+        "fields": [
+          "id",
+          "name",
+          "partial_key_hint",
+          "created_at",
+          "created_by",
+          "expires_at",
+          "status",
+          "scope.workspace_id"
+        ]
+      },
+      "regexFrom": "gitleaks (MIT) rule",
+      "confidence": "docs",
+      "sources": [
+        "https://platform.claude.com/docs/en/api/admin-api/apikeys/list-api-keys"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 108,
+            "tail": "AA"
+          }
+        ]
+      }
+    },
+    {
+      "id": "anthropic.user",
+      "site": "anthropic",
+      "displayName": "Anthropic user key",
+      "secret": true,
+      "regex": "sk-ant-usr-[A-Za-z0-9_-]{93}AA",
+      "prefixes": [
+        "sk-ant-usr-"
+      ],
+      "length": {
+        "min": 106,
+        "max": 106
+      },
+      "alphabet": "base64url",
+      "fixedTail": "AA",
+      "prefixCollisions": [],
+      "envVars": [
+        "ANTHROPIC_API_KEY"
+      ],
+      "brief": "briefs/anthropic.json",
+      "recipe": "recipes/anthropic.json",
+      "display": {
+        "shape": "HEAD_TAIL",
+        "head": 3,
+        "tail": 4,
+        "confidence": "live"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "live console mint 2026-12-06 (console 'Create key' mints usr keys for Individual orgs; api03/admin01 come from the workspaces/admin API)",
+      "confidence": "live",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 106,
+            "tail": "AA"
+          }
+        ]
+      }
+    },
+    {
+      "id": "anthropic.admin",
+      "site": "anthropic",
+      "displayName": "Anthropic admin key",
+      "secret": true,
+      "regex": "sk-ant-admin01-[A-Za-z0-9_-]{93}AA",
+      "prefixes": [
+        "sk-ant-admin01-"
+      ],
+      "length": {
+        "min": 110,
+        "max": 110
+      },
+      "alphabet": "base64url",
+      "fixedTail": "AA",
+      "prefixCollisions": [],
+      "envVars": [
+        "ANTHROPIC_ADMIN_KEY"
+      ],
+      "brief": "briefs/anthropic.json",
+      "recipe": null,
+      "display": {
+        "shape": "HEAD_TAIL",
+        "head": 3,
+        "tail": 4,
+        "confidence": "docs"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "gitleaks (MIT) rule",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 110,
+            "tail": "AA"
+          }
+        ]
+      }
+    }
+  ]
+}

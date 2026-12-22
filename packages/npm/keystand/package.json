@@ -1,0 +1,22 @@
+{
+  "name": "keystand",
+  "version": "0.0.0-staged-by-tools-release",
+  "description": "Get API keys from your logged-in browser in one command. The agent never sees the value.",
+  "homepage": "https://keystand.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/keystandhq/keystand.git"
+  },
+  "bugs": "https://github.com/keystandhq/keystand/issues",
+  "license": "Apache-2.0",
+  "keywords": ["api-keys", "secrets", "agents", "mcp", "cli"],
+  "bin": {
+    "keystand": "bin/keystand.js",
+    "keystand-helper": "bin/keystand-helper.js"
+  },
+  "files": ["bin/", "lib/", "LICENSE", "THIRD_PARTY_NOTICES", "README.md"],
+  "engines": {
+    "node": ">=18"
+  },
+  "optionalDependencies": {}
+}

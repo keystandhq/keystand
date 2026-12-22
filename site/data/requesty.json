@@ -1,0 +1,65 @@
+{
+  "format": "keystand.page/1",
+  "site": "requesty",
+  "name": "Requesty",
+  "category": "llm-inference",
+  "what": "An AI gateway that routes apps to many models, adding failover, cost savings, and observability.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "An AI gateway that routes apps to many models, adding failover, cost savings, and observability.",
+      "Run `keystand get requesty` and Keystand opens Requesty's keys page in your own Chrome, creates a key and saves it as `REQUESTY_API_KEY` in your project's `.env` (or the vault you chose), so your agent never sees the value. Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you."
+    ],
+    "sources": [
+      "https://requesty.ai/"
+    ],
+    "fetchedAt": "2026-12-20"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": "https://www.requesty.ai/pricing",
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Requesty API free?",
+      "a": "We have not checked Requesty's prices yet. See [Requesty's pricing page](https://www.requesty.ai/pricing) for what is free today."
+    },
+    {
+      "q": "How long does it take to get a Requesty API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get requesty`."
+    }
+  ],
+  "seo": {
+    "title": "Requesty API key: how to get one",
+    "description": "How to get a Requesty API key: 6 short steps in the Requesty dashboard, or one command with Keystand that saves it to your .env.",
+    "h1": "Requesty API key"
+  },
+  "steps": {
+    "value": [
+      "Sign in and open the [Requesty API keys page](https://app.requesty.ai/api-keys).",
+      "Click **Create key**.",
+      "Enter a name for the key.",
+      "Click **Create API Key**.",
+      "Copy the key while it is shown."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-20",
+    "confidence": "recipe"
+  },
+  "related": [
+    "google-ai-studio",
+    "anthropic",
+    "tokenharbor"
+  ],
+  "review": "pending",
+  "drafted": "claude from recipe + fetched homepage 2026-12-20"
+}

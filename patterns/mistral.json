@@ -1,0 +1,104 @@
+{
+  "format": 1,
+  "site": "mistral",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "keyTypes": [
+    {
+      "id": "mistral.api",
+      "site": "mistral",
+      "displayName": "Mistral API key",
+      "secret": true,
+      "regex": "[A-Za-z0-9]{32}",
+      "prefixes": [],
+      "length": {
+        "min": 32,
+        "max": 32
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "needsContext": "no prefix: identify only from the env var name / file context; never from the value alone",
+      "envVars": [
+        "MISTRAL_API_KEY"
+      ],
+      "brief": "briefs/mistral.json",
+      "recipe": "recipes/mistral.json",
+      "display": {
+        "shape": "HEAD_TAIL",
+        "head": 4,
+        "tail": 4,
+        "maskChar": "...",
+        "example": "ABCd...Wx1Y",
+        "api": "hidden_key",
+        "confidence": "docs"
+      },
+      "shownOnce": true,
+      "listApi": {
+        "endpoint": "GET /v1/admin/api-keys (admin key)",
+        "fields": [
+          "key_id",
+          "name",
+          "hidden_key",
+          "created_at",
+          "expiration_date",
+          "last_used",
+          "workspace_id"
+        ]
+      },
+      "regexFrom": "provider docs",
+      "confidence": "unverified",
+      "sources": [
+        "https://docs.mistral.ai/api/endpoint/beta/admin/api-keys"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 32
+          }
+        ]
+      }
+    },
+    {
+      "id": "mistral.api.prefixed",
+      "site": "mistral",
+      "displayName": "Mistral API key (mstrl_ prefixed)",
+      "secret": true,
+      "regex": "mstrl_(?:[A-Za-z0-9]{32}|[A-Za-z0-9_]{39})",
+      "prefixes": [
+        "mstrl_"
+      ],
+      "length": {
+        "min": 38,
+        "max": 45
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "envVars": [
+        "MISTRAL_API_KEY"
+      ],
+      "brief": "briefs/mistral.json",
+      "recipe": "recipes/mistral.json",
+      "display": {
+        "shape": "HEAD_TAIL",
+        "head": 7,
+        "tail": 4,
+        "maskChar": "…",
+        "note": "first and last few chars",
+        "confidence": "live"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "mstrl_ and 32 alphanumerics, or since 2026-12 mstrl_ and 39 characters with one underscore among them (length and classes observed 2026-12-17)",
+      "confidence": "live",
+      "sources": [
+        "https://docs.mistral.ai/api/"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 38
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,88 @@
+{
+  "format": "keystand.page/1",
+  "site": "novita",
+  "name": "Novita AI",
+  "category": "llm-inference",
+  "what": "Novita AI provides model APIs, GPU instances, and agent sandboxes under one API.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Novita AI brings together 200+ models, GPU instances, and agent sandboxes under one API. Developers can run language, image, audio, and video workloads through a single platform.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. When you need a token, `keystand get novita` opens the dashboard, creates the key, and writes it to your local environment so your coding tools never handle the raw secret."
+    ],
+    "sources": [
+      "https://novita.ai/pricing"
+    ],
+    "fetchedAt": "2026-12-08"
+  },
+  "ideas": {
+    "value": [
+      "Build an agent that executes untrusted code inside a secure sandbox.",
+      "Create a media pipeline that generates voice audio and video from prompt text.",
+      "Route prompts across different open language models using a single unified client."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-08"
+  },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "List models",
+      "code": "curl https://api.novita.ai/openai/v1/models \\\n  -H \"Authorization: Bearer $NOVITA_API_KEY\""
+    },
+    "source": "https://docs.novita.ai/api-reference",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": "https://novita.ai/pricing",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Novita AI API free?",
+      "a": "Novita AI does not list a free plan or free credits on its pricing page. Check their pricing page for current free options."
+    },
+    {
+      "q": "How much does the Novita AI API cost?",
+      "a": "Novita AI charges by usage across its models, GPUs, and sandboxes with rates per token or request. Check their pricing page for specific model rates."
+    },
+    {
+      "q": "How long does it take to get a Novita AI API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get novita`."
+    }
+  ],
+  "seo": {
+    "title": "Novita AI API key: is it free? Pricing and how to get one",
+    "description": "See Novita AI pricing and whether there is a free tier. Get your API key in 5 dashboard steps or with one terminal command: keystand get novita.",
+    "h1": "Novita AI API key"
+  },
+  "steps": {
+    "value": [
+      "Go to [Key Management](https://novita.ai/settings/key-management) and click **Add New Key**.",
+      "Enter a name for the key.",
+      "Click **Confirm** to create the key.",
+      "Copy the key.",
+      "Click **I Have Saved It**."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-08",
+    "confidence": "recipe"
+  },
+  "related": [
+    "deepinfra",
+    "fireworks",
+    "openrouter",
+    "together"
+  ],
+  "review": "approved"
+}

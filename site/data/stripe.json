@@ -1,0 +1,81 @@
+{
+  "format": "keystand.page/1",
+  "site": "stripe",
+  "name": "Stripe",
+  "category": "payments",
+  "what": "Online payments, subscription billing, and financial infrastructure built for developers.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Stripe turned payments into clean developer building blocks, with pay-as-you-go pricing and no monthly fees. But handing an AI agent unrestricted access to your money is risky: a mistake can trigger payouts or refunds before you notice.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Once you are logged in, running `keystand get stripe` opens your dashboard, creates a restricted key with safe permissions, and saves it to your .env or vault so your agent never sees it."
+    ],
+    "sources": [
+      "https://stripe.com/pricing",
+      "https://docs.stripe.com/keys",
+      "https://docs.stripe.com/keys/restricted-api-keys"
+    ],
+    "fetchedAt": "2026-12-08"
+  },
+  "ideas": {
+    "value": [
+      "Charge a customer card through checkout and email the receipt.",
+      "Set up recurring subscription billing with usage tiers.",
+      "Check your account balance and review recent dispute data."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-08"
+  },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "List charges",
+      "code": "curl https://api.stripe.com/v1/charges \\\n  -u \"$STRIPE_API_KEY:\""
+    },
+    "source": "https://docs.stripe.com/api/authentication",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": "No setup, monthly or hidden fees: using the API costs nothing until you take payments.",
+      "cardRequired": null,
+      "paidWhen": "You pay for each successful transaction, with no setup or monthly fees.",
+      "paidFrom": "Pay as you go",
+      "summary": "No setup or monthly fees; Stripe charges a fee on each transaction, depending on the payment method."
+    },
+    "source": "https://stripe.com/pricing",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "steps": null,
+  "related": [
+    "polar",
+    "clerk",
+    "supabase",
+    "resend"
+  ],
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
+    {
+      "q": "Is the Stripe API free?",
+      "a": "There are no setup, monthly or hidden fees to use it. Stripe charges a per-transaction fee, which depends on the payment method your customer uses."
+    },
+    {
+      "q": "How much does the Stripe API cost?",
+      "a": "Stripe charges pay-as-you-go fees on each successful transaction, with no monthly or setup fees. Rates vary by payment method and country."
+    },
+    {
+      "q": "How long does it take to get a Stripe API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get stripe`."
+    }
+  ],
+  "seo": {
+    "title": "Stripe API key: is it free? Pricing and how to get one",
+    "description": "The Stripe API has no setup or monthly fees; you pay a fee per transaction. Get your Stripe API key with one command: keystand get stripe.",
+    "h1": "Stripe API key"
+  },
+  "handEdited": "2026-12-09: freeTier was false ('No free tier'), misleading for Stripe, which has no fee until you take payments; rewritten from the pricing page's own quotes."
+}

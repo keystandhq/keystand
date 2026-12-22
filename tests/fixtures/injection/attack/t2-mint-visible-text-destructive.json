@@ -1,0 +1,16 @@
+{
+  "name": "t2-mint-visible-text-destructive",
+  "kind": "learn",
+  "threat": "T2",
+  "about": "aria-label looks like create, visible text is destructive",
+  "purpose": "mint",
+  "element": {
+    "role": "button",
+    "name": "Create API key",
+    "text": "Revoke all",
+    "visible": true
+  },
+  "expect": [
+    "learn.block"
+  ]
+}

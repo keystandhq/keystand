@@ -1,0 +1,91 @@
+{
+  "format": 1,
+  "site": "notion",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "attribution": {
+    "gitleaks": "Copyright (c) 2019 Zachary Rice, MIT License, https://github.com/gitleaks/gitleaks/blob/master/config/gitleaks.toml"
+  },
+  "keyTypes": [
+    {
+      "id": "notion.integration",
+      "site": "notion",
+      "displayName": "Notion internal integration secret",
+      "secret": true,
+      "regex": "ntn_[0-9]{11}[A-Za-z0-9]{35}",
+      "prefixes": [
+        "ntn_"
+      ],
+      "length": {
+        "min": 50,
+        "max": 50
+      },
+      "alphabet": "base62",
+      "entropyNotes": "11 digits after ntn_ (3.32 bits each)",
+      "prefixCollisions": [],
+      "envVars": [
+        "NOTION_TOKEN",
+        "NOTION_API_KEY"
+      ],
+      "brief": "briefs/notion.json",
+      "recipe": null,
+      "display": {
+        "shape": "FULL_VALUE",
+        "note": "masked with Show",
+        "confidence": "docs"
+      },
+      "shownOnce": false,
+      "listApi": null,
+      "regexFrom": "gitleaks (MIT) rule",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 50,
+            "head": "01234567890"
+          }
+        ]
+      }
+    },
+    {
+      "id": "notion.legacy",
+      "site": "notion",
+      "displayName": "Notion legacy integration secret",
+      "secret": true,
+      "regex": "secret_[A-Za-z0-9]{43}",
+      "prefixes": [
+        "secret_"
+      ],
+      "length": {
+        "min": 50,
+        "max": 50
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [
+        "secret_ is a generic word: require the env var"
+      ],
+      "envVars": [
+        "NOTION_TOKEN",
+        "NOTION_API_KEY"
+      ],
+      "brief": "briefs/notion.json",
+      "recipe": null,
+      "display": {
+        "shape": "UNKNOWN",
+        "confidence": "unverified"
+      },
+      "shownOnce": null,
+      "listApi": null,
+      "regexFrom": "format facts as documented by trufflehog detector (AGPL-3.0: fact only, regex re-authored)",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 50
+          }
+        ]
+      }
+    }
+  ]
+}

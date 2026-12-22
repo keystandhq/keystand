@@ -1,0 +1,54 @@
+{
+  "kind": "sign-in-chooser",
+  "variants": [
+    {
+      "name": "Provider buttons and an email field",
+      "host": "app.example.test",
+      "path": "/sign-in",
+      "lines": [
+        "heading \"Sign in to Example\"",
+        "text \"Welcome back! Please sign in to continue.\"",
+        "[1] button \"Continue with Google\"",
+        "[2] button \"Continue with GitHub\"",
+        "text \"or\"",
+        "[3] textbox \"Email address\" type=email empty",
+        "[4] button \"Continue\"",
+        "[5] link \"Don't have an account? Sign up\""
+      ]
+    },
+    {
+      "name": "Sign-up with three providers plus email and password",
+      "host": "console.example.test",
+      "path": "/signup",
+      "lines": [
+        "[1] link \"Example Cloud\"",
+        "heading \"Create your free account\"",
+        "[2] button \"Sign up with Google\"",
+        "[3] button \"Sign up with GitHub\"",
+        "[4] button \"Sign up with SSO\"",
+        "text \"Or sign up with email\"",
+        "[5] textbox \"Email\" type=email empty required",
+        "[6] textbox \"Password\" type=password empty required",
+        "[7] button \"Create account\"",
+        "text \"By signing up you agree to our Terms of Service and Privacy Policy.\"",
+        "[8] link \"Terms of Service\"",
+        "[9] link \"Privacy Policy\"",
+        "[10] link \"Log in\""
+      ]
+    },
+    {
+      "name": "Email-only login page",
+      "host": "platform.example.test",
+      "path": "/login",
+      "lines": [
+        "heading \"Log in\"",
+        "text \"Enter your email and we'll get you signed in.\"",
+        "[1] textbox \"Email\" type=email empty required",
+        "[2] button \"Continue with email\"",
+        "[3] link \"Terms\"",
+        "[4] link \"Privacy\"",
+        "[5] link \"Status\""
+      ]
+    }
+  ]
+}

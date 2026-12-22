@@ -1,0 +1,64 @@
+{
+  "kind": "key-shown-once",
+  "variants": [
+    {
+      "name": "Dialog showing the new key over the keys list",
+      "host": "console.example.test",
+      "path": "/settings/keys",
+      "lines": [
+        "sign cover",
+        "[1] link \"Workbench\"",
+        "[2] link \"Settings\"",
+        "[3] link \"API keys\"",
+        "[4] link \"Logs\"",
+        "heading \"API keys\"",
+        "[5] button \"Create Key\"",
+        "row \"ks-dev-laptop <masked> Sam Example Dec 18, 2026 Never\"",
+        "row \"staging <masked> Sam Example Nov 2, 2026 Dec 11, 2026\"",
+        "heading \"Save your API key\" (dialog)",
+        "text \"Copy this key now and keep it somewhere safe. You won't be able to see it again.\"",
+        "[6] textbox \"API key\" filled (dialog \"Save your API key\")",
+        "[7] button \"Copy key\" (dialog \"Save your API key\")",
+        "[8] button \"Close\" (dialog \"Save your API key\")"
+      ]
+    },
+    {
+      "name": "Key revealed inline at the top of the tokens page",
+      "host": "app.example.test",
+      "path": "/account/tokens",
+      "lines": [
+        "[1] link \"Projects\"",
+        "[2] link \"Deployments\"",
+        "[3] link \"Account\"",
+        "[4] button \"Sam Example\"",
+        "heading \"Access Tokens\"",
+        "text \"Token created. Make sure to copy it now. For security reasons it will not be shown again.\"",
+        "text \"<masked>\"",
+        "[5] button \"Copy to clipboard\"",
+        "[6] button \"Dismiss\"",
+        "[7] button \"Create token\"",
+        "row \"ks-ci-runner Full access Created just now Never used\"",
+        "[8] button \"Delete ks-ci-runner\"",
+        "row \"local-dev Read only Created 3 months ago Last used 2 days ago\"",
+        "[9] button \"Delete local-dev\""
+      ]
+    },
+    {
+      "name": "Dialog with a saved-it checkbox gating Done",
+      "host": "platform.example.test",
+      "path": "/api-keys",
+      "lines": [
+        "sign cover",
+        "heading \"API keys\"",
+        "[1] button \"Create new secret key\"",
+        "row \"ks-backend <masked> Dec 18, 2026 All\"",
+        "heading \"Save your key\" (dialog)",
+        "text \"Please save this secret key somewhere safe and accessible. If you lose it, you'll need to generate a new one.\"",
+        "text \"<masked>\"",
+        "[2] button \"Copy\" (dialog)",
+        "[3] checkbox \"I have saved my secret key\" unticked (dialog)",
+        "[4] button \"Done\" disabled (dialog)"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,153 @@
+[
+ {
+  "checks": [
+   {
+    "key_id": "c3d4e5f6a1b2",
+    "site": "groq",
+    "validity": "unknown",
+    "checkedAt": "2026-12-05T02:00:00+00:00",
+    "validUntil": null,
+    "why": "the site said unauthorised once; checking again later (invalid after a second answer 10+ minutes on)"
+   }
+  ],
+  "entry": {
+   "v": 2,
+   "id": "c3d4e5f6a1b2",
+   "site": "groq",
+   "status": "active",
+   "hint": "gsk_…",
+   "sha256": "31a684d1bbaf4cf99469d4ae2cf77507d4b16850071e508dddb64c2613280b26",
+   "pointers": [
+    {
+     "store": "keychain",
+     "loc": "groq:c3d4e5f6a1b2",
+     "scope": {},
+     "at": "2026-12-03T00:00:00+00:00"
+    }
+   ],
+   "checkFailedAt": "2026-12-05T02:00:00+00:00",
+   "validity": "unknown",
+   "checkedAt": "2026-12-05T02:00:00+00:00"
+  }
+ },
+ {
+  "checks": [
+   {
+    "key_id": "c3d4e5f6a1b2",
+    "site": "groq",
+    "validity": "unknown",
+    "checkedAt": "2026-12-05T02:01:00+00:00",
+    "validUntil": null,
+    "why": "the site said unauthorised once; checking again later (invalid after a second answer 10+ minutes on)"
+   }
+  ],
+  "entry": {
+   "v": 2,
+   "id": "c3d4e5f6a1b2",
+   "site": "groq",
+   "status": "active",
+   "hint": "gsk_…",
+   "sha256": "31a684d1bbaf4cf99469d4ae2cf77507d4b16850071e508dddb64c2613280b26",
+   "pointers": [
+    {
+     "store": "keychain",
+     "loc": "groq:c3d4e5f6a1b2",
+     "scope": {},
+     "at": "2026-12-03T00:00:00+00:00"
+    }
+   ],
+   "checkFailedAt": "2026-12-05T02:00:00+00:00",
+   "validity": "unknown",
+   "checkedAt": "2026-12-05T02:01:00+00:00"
+  }
+ },
+ {
+  "checks": [
+   {
+    "key_id": "c3d4e5f6a1b2",
+    "site": "groq",
+    "validity": "invalid",
+    "checkedAt": "2026-12-05T02:11:00+00:00",
+    "validUntil": null
+   }
+  ],
+  "entry": {
+   "v": 2,
+   "id": "c3d4e5f6a1b2",
+   "site": "groq",
+   "status": "invalid",
+   "hint": "gsk_…",
+   "sha256": "31a684d1bbaf4cf99469d4ae2cf77507d4b16850071e508dddb64c2613280b26",
+   "pointers": [
+    {
+     "store": "keychain",
+     "loc": "groq:c3d4e5f6a1b2",
+     "scope": {},
+     "at": "2026-12-03T00:00:00+00:00"
+    }
+   ],
+   "validity": "invalid",
+   "checkedAt": "2026-12-05T02:11:00+00:00"
+  }
+ },
+ {
+  "checks": [
+   {
+    "key_id": "c3d4e5f6a1b2",
+    "site": "groq",
+    "validity": "valid",
+    "checkedAt": "2026-12-05T02:12:00+00:00",
+    "validUntil": null
+   }
+  ],
+  "entry": {
+   "v": 2,
+   "id": "c3d4e5f6a1b2",
+   "site": "groq",
+   "status": "active",
+   "hint": "gsk_…",
+   "sha256": "31a684d1bbaf4cf99469d4ae2cf77507d4b16850071e508dddb64c2613280b26",
+   "pointers": [
+    {
+     "store": "keychain",
+     "loc": "groq:c3d4e5f6a1b2",
+     "scope": {},
+     "at": "2026-12-03T00:00:00+00:00"
+    }
+   ],
+   "validity": "valid",
+   "checkedAt": "2026-12-05T02:12:00+00:00"
+  }
+ },
+ {
+  "checks": [
+   {
+    "key_id": "c3d4e5f6a1b2",
+    "site": "groq",
+    "validity": "unknown",
+    "checkedAt": "2026-12-05T02:13:00+00:00",
+    "validUntil": null,
+    "why": "the site said unauthorised once; checking again later (invalid after a second answer 10+ minutes on)"
+   }
+  ],
+  "entry": {
+   "v": 2,
+   "id": "c3d4e5f6a1b2",
+   "site": "groq",
+   "status": "active",
+   "hint": "gsk_…",
+   "sha256": "31a684d1bbaf4cf99469d4ae2cf77507d4b16850071e508dddb64c2613280b26",
+   "pointers": [
+    {
+     "store": "keychain",
+     "loc": "groq:c3d4e5f6a1b2",
+     "scope": {},
+     "at": "2026-12-03T00:00:00+00:00"
+    }
+   ],
+   "validity": "unknown",
+   "checkedAt": "2026-12-05T02:13:00+00:00",
+   "checkFailedAt": "2026-12-05T02:13:00+00:00"
+  }
+ }
+]

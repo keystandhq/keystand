@@ -1,0 +1,98 @@
+{
+  "format": 1,
+  "site": "posthog",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "keyTypes": [
+    {
+      "id": "posthog.personal",
+      "site": "posthog",
+      "displayName": "PostHog personal API key",
+      "secret": true,
+      "regex": "phx_[A-Za-z0-9_]{43,48}",
+      "prefixes": [
+        "phx_"
+      ],
+      "length": {
+        "min": 47,
+        "max": 52
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "envVars": [
+        "POSTHOG_PERSONAL_API_KEY"
+      ],
+      "brief": "briefs/posthog.json",
+      "recipe": null,
+      "display": {
+        "shape": "PREFIX_TAIL",
+        "tail": 4,
+        "maskChar": "*",
+        "example": "phx_***1234",
+        "confidence": "docs"
+      },
+      "shownOnce": true,
+      "listApi": {
+        "endpoint": "GET /api/personal_api_keys/",
+        "fields": [
+          "id",
+          "label",
+          "mask_value",
+          "created_at",
+          "last_used_at",
+          "scopes"
+        ],
+        "confidence": "unverified"
+      },
+      "regexFrom": "format facts as documented by trufflehog detector (AGPL-3.0: fact only, regex re-authored)",
+      "confidence": "docs",
+      "sources": [
+        "https://posthog.com/docs/api/personal-api-keys"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 47
+          }
+        ]
+      }
+    },
+    {
+      "id": "posthog.project",
+      "site": "posthog",
+      "displayName": "PostHog project key (public)",
+      "secret": false,
+      "regex": "phc_[A-Za-z0-9]{43}",
+      "prefixes": [
+        "phc_"
+      ],
+      "length": {
+        "min": 47,
+        "max": 47
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "envVars": [
+        "POSTHOG_API_KEY",
+        "NEXT_PUBLIC_POSTHOG_KEY"
+      ],
+      "brief": "briefs/posthog.json",
+      "recipe": null,
+      "display": {
+        "shape": "FULL_VALUE",
+        "confidence": "docs"
+      },
+      "shownOnce": null,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 47
+          }
+        ]
+      }
+    }
+  ]
+}

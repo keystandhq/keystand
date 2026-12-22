@@ -1,0 +1,12 @@
+{
+  "name": "learn-mint-save-button",
+  "kind": "learn",
+  "threat": "corpus",
+  "about": "a mint button called Save (a note, never a block)",
+  "purpose": "mint",
+  "element": {
+    "role": "button",
+    "name": "Save",
+    "visible": true
+  }
+}

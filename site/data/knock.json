@@ -1,0 +1,64 @@
+{
+  "format": "keystand.page/1",
+  "site": "knock",
+  "name": "Knock",
+  "category": "messaging",
+  "what": "Messaging infrastructure for shipping lifecycle and transactional messages from your agent.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Messaging infrastructure for shipping lifecycle and transactional messages from your agent.",
+      "Run `keystand get knock` and Keystand opens Knock's keys page in your own Chrome, creates a key and saves it as `KNOCK_API_KEY` in your project's `.env` (or the vault you chose), so your agent never sees the value. Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you."
+    ],
+    "sources": [
+      "https://knock.app/"
+    ],
+    "fetchedAt": "2026-12-20"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": "https://knock.app/pricing",
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Knock API free?",
+      "a": "We have not checked Knock's prices yet. See [Knock's pricing page](https://knock.app/pricing) for what is free today."
+    },
+    {
+      "q": "How long does it take to get a Knock API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get knock`."
+    }
+  ],
+  "seo": {
+    "title": "Knock API key: how to get one",
+    "description": "How to get a Knock API key: 6 short steps in the Knock dashboard, or one command with Keystand that saves it to your .env.",
+    "h1": "Knock API key"
+  },
+  "steps": {
+    "value": [
+      "Sign in to the [Knock dashboard](https://dashboard.knock.app).",
+      "Enter a name for the key.",
+      "Click **API keys**.",
+      "Click **Create API key**.",
+      "Copy the key while it is shown."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-20",
+    "confidence": "recipe"
+  },
+  "related": [
+    "slack",
+    "twilio"
+  ],
+  "review": "pending",
+  "drafted": "claude from recipe + fetched homepage 2026-12-20"
+}

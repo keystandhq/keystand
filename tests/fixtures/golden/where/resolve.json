@@ -1,0 +1,41 @@
+[
+ [
+  null,
+  "2 keys are labelled svc-a; give the key id (keystand-py list --label svc-a)",
+  [
+   "<<ID1>>",
+   "<<ID2>>"
+  ]
+ ],
+ [
+  null,
+  "no key 'nope' in the ledger (an id, a unique id prefix, or a label: keystand-py list)",
+  []
+ ],
+ [
+  "<<ID2>>",
+  null,
+  [
+   "<<ID2>>"
+  ]
+ ],
+ [
+  "<<ID2>>",
+  null,
+  [
+   "<<ID2>>"
+  ]
+ ],
+ [
+  null,
+  "no key 'abcd' in the ledger (an id, a unique id prefix, or a label: keystand-py list)",
+  []
+ ],
+ [
+  "<<ID1>>",
+  null,
+  [
+   "<<ID1>>"
+  ]
+ ]
+]

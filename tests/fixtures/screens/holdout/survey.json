@@ -1,0 +1,69 @@
+{
+  "kind": "survey",
+  "variants": [
+    {
+      "name": "Role dropdown opened with generic options",
+      "host": "app.example.test",
+      "path": "/onboarding/role",
+      "lines": [
+        "heading \"What best describes your role?\"",
+        "text \"This helps us tailor the docs and examples we show you.\"",
+        "[1] combobox \"Role\" empty expanded",
+        "[2] option \"Software engineer\" group=1 (menu)",
+        "[3] option \"Data scientist / ML engineer\" group=1 (menu)",
+        "[4] option \"Product manager\" group=1 (menu)",
+        "[5] option \"Founder / executive\" group=1 (menu)",
+        "[6] option \"Student\" group=1 (menu)",
+        "[7] option \"Other\" group=1 (menu)",
+        "[8] button \"Continue\" disabled"
+      ]
+    },
+    {
+      "name": "Dialog over a model catalogue: do you code and what interests you",
+      "host": "catalog.example.test",
+      "path": "/models",
+      "lines": [
+        "sign cover",
+        "[1] link \"chat\"",
+        "[2] link \"text-to-image\"",
+        "[3] link \"summarization\"",
+        "[4] link \"text-to-speech\"",
+        "[5] link \"object-detection\"",
+        "[6] textbox \"Search models\" type=search empty",
+        "[7] link \"tiny-voice-82m text-to-speech open free tier\"",
+        "[8] link \"open-chat-7b chat open\"",
+        "[9] link \"sentence-embed-small sentence-similarity open free tier\"",
+        "heading \"Welcome! Tell us about yourself\" (dialog)",
+        "text \"Do you write code?\"",
+        "[10] radio \"Yes, I'm technical\" unticked group=1 (dialog)",
+        "[11] radio \"No, I prefer no-code tools\" unticked group=1 (dialog)",
+        "text \"I'm interested in...\"",
+        "[12] checkbox \"Using the API in my code\" unticked group=2 (dialog)",
+        "[13] checkbox \"Trying AI models on the site\" unticked group=2 (dialog)",
+        "[14] checkbox \"Researching papers and models\" unticked group=2 (dialog)",
+        "[15] checkbox \"Something else\" unticked group=2 (dialog)",
+        "[16] button \"Almost there...\" disabled (dialog)"
+      ]
+    },
+    {
+      "name": "How did you hear about us, option cards as buttons",
+      "host": "platform.example.test",
+      "path": "/onboarding",
+      "lines": [
+        "[1] link \"Example home\"",
+        "heading \"How did you find Example?\"",
+        "text \"Pick one. It helps us know where to show up.\"",
+        "[2] button \"Search engine Google, Bing\"",
+        "[3] button \"AI assistant ChatGPT, Claude, Gemini\"",
+        "[4] button \"GitHub A repo or release\"",
+        "[5] button \"Social media X, LinkedIn, Reddit\"",
+        "[6] button \"Blog or article\"",
+        "[7] button \"Word of mouth A colleague or friend\"",
+        "[8] button \"Conference or event\"",
+        "[9] button \"Somewhere else? Tell us where\"",
+        "[10] button \"Back\"",
+        "[11] button \"Continue\" disabled"
+      ]
+    }
+  ]
+}

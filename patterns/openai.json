@@ -1,0 +1,191 @@
+{
+  "format": 1,
+  "site": "openai",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "attribution": {
+    "gitleaks": "Copyright (c) 2019 Zachary Rice, MIT License, https://github.com/gitleaks/gitleaks/blob/master/config/gitleaks.toml"
+  },
+  "keyTypes": [
+    {
+      "id": "openai.project",
+      "site": "openai",
+      "displayName": "OpenAI project key",
+      "secret": true,
+      "regex": "sk-proj-(?:[A-Za-z0-9_-]{74}|[A-Za-z0-9_-]{58})T3BlbkFJ(?:[A-Za-z0-9_-]{74}|[A-Za-z0-9_-]{58})",
+      "prefixes": [
+        "sk-proj-"
+      ],
+      "length": {
+        "min": 132,
+        "max": 164
+      },
+      "alphabet": "base64url",
+      "entropyNotes": "T3BlbkFJ ('OpenAI' base64) is a constant inside the body; it carries 0 bits if a display ever shows it",
+      "prefixCollisions": [
+        "sk- is shared by OpenAI legacy, DeepSeek, Moonshot, DashScope and others: decide by the full regex, not the prefix"
+      ],
+      "envVars": [
+        "OPENAI_API_KEY"
+      ],
+      "brief": "briefs/openai.json",
+      "recipe": "recipes/openai.json",
+      "display": {
+        "shape": "PREFIX_TAIL",
+        "head": 0,
+        "tail": 4,
+        "maskChar": "...",
+        "api": "redacted_value 'sk-abc...def' (head+tail)",
+        "confidence": "unverified"
+      },
+      "shownOnce": true,
+      "listApi": {
+        "endpoint": "GET /v1/organization/projects/{id}/api_keys (admin key)",
+        "fields": [
+          "id",
+          "name",
+          "redacted_value",
+          "created_at",
+          "last_used_at",
+          "owner"
+        ]
+      },
+      "regexFrom": "gitleaks (MIT) rule",
+      "confidence": "docs",
+      "sources": [
+        "https://developers.openai.com/api/reference/resources/organization/subresources/projects/subresources/api_keys/methods/list",
+        "https://help.openai.com/en/articles/4936850"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 132,
+            "mid": "T3BlbkFJ",
+            "midAt": 58
+          }
+        ]
+      }
+    },
+    {
+      "id": "openai.svcacct",
+      "site": "openai",
+      "displayName": "OpenAI service-account key",
+      "secret": true,
+      "regex": "sk-svcacct-(?:[A-Za-z0-9_-]{74}|[A-Za-z0-9_-]{58})T3BlbkFJ(?:[A-Za-z0-9_-]{74}|[A-Za-z0-9_-]{58})",
+      "prefixes": [
+        "sk-svcacct-"
+      ],
+      "length": {
+        "min": 135,
+        "max": 167
+      },
+      "alphabet": "base64url",
+      "prefixCollisions": [],
+      "envVars": [
+        "OPENAI_API_KEY"
+      ],
+      "brief": "briefs/openai.json",
+      "recipe": "recipes/openai.json",
+      "display": {
+        "shape": "PREFIX_TAIL",
+        "tail": 4,
+        "confidence": "unverified"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "gitleaks (MIT) rule",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 135,
+            "mid": "T3BlbkFJ",
+            "midAt": 58
+          }
+        ]
+      }
+    },
+    {
+      "id": "openai.admin",
+      "site": "openai",
+      "displayName": "OpenAI admin key",
+      "secret": true,
+      "regex": "sk-admin-(?:[A-Za-z0-9_-]{74}|[A-Za-z0-9_-]{58})T3BlbkFJ(?:[A-Za-z0-9_-]{74}|[A-Za-z0-9_-]{58})",
+      "prefixes": [
+        "sk-admin-"
+      ],
+      "length": {
+        "min": 133,
+        "max": 165
+      },
+      "alphabet": "base64url",
+      "prefixCollisions": [],
+      "envVars": [
+        "OPENAI_ADMIN_KEY"
+      ],
+      "brief": "briefs/openai.json",
+      "recipe": null,
+      "display": {
+        "shape": "HEAD_TAIL",
+        "api": "redacted_value 'sk-admin...def'",
+        "confidence": "docs"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "gitleaks (MIT) rule",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 133,
+            "mid": "T3BlbkFJ",
+            "midAt": 58
+          }
+        ]
+      }
+    },
+    {
+      "id": "openai.legacy",
+      "site": "openai",
+      "displayName": "OpenAI legacy user key",
+      "secret": true,
+      "regex": "sk-[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20}",
+      "prefixes": [
+        "sk-"
+      ],
+      "length": {
+        "min": 51,
+        "max": 51
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [
+        "sk-"
+      ],
+      "envVars": [
+        "OPENAI_API_KEY"
+      ],
+      "brief": "briefs/openai.json",
+      "recipe": "recipes/openai.json",
+      "display": {
+        "shape": "PREFIX_TAIL",
+        "tail": 4,
+        "confidence": "unverified"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "gitleaks (MIT) rule",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 51,
+            "mid": "T3BlbkFJ",
+            "midAt": 20
+          }
+        ]
+      }
+    }
+  ]
+}

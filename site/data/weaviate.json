@@ -1,0 +1,75 @@
+{
+  "format": "keystand.page/1",
+  "site": "weaviate",
+  "name": "Weaviate",
+  "category": "vector-db",
+  "what": "Weaviate is a cloud vector database for storing embeddings and running semantic search in your apps.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Weaviate is a cloud vector database built for storing embeddings and searching data by meaning. It is a solid fit when your app needs semantic search, recommendations, or retrieval for AI features without managing the database infrastructure yourself.",
+      "Once you are signed in to the console, `keystand get weaviate` opens the dashboard in your browser, creates the key, and saves it to your `.env` or vault so your AI agent never sees it. Keystand can sign up for you if you allow it in settings; otherwise you make the account and handle any payment."
+    ],
+    "sources": [],
+    "fetchedAt": "2026-12-17"
+  },
+  "ideas": {
+    "value": [
+      "Build a semantic search bar for a documentation site or knowledge base.",
+      "Add a product recommendation widget that matches items by description.",
+      "Store and retrieve conversation memory for a customer support chatbot."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-17"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": null,
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Weaviate API free?",
+      "a": "We could not confirm current free-tier details from Weaviate's pricing page. Check Weaviate's pricing page for the latest plans and limits."
+    },
+    {
+      "q": "How much does the Weaviate API cost?",
+      "a": "We could not verify current prices from Weaviate's pricing page. Check Weaviate's pricing page for up-to-date plan pricing."
+    },
+    {
+      "q": "How long does it take to get a Weaviate API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get weaviate`."
+    }
+  ],
+  "seo": {
+    "title": "Weaviate API key: is it free? Pricing and how to get one",
+    "description": "Get a Weaviate API key in 5 short steps or with one command: keystand get weaviate. Check Weaviate's pricing page for current plans and limits.",
+    "h1": "Weaviate API key"
+  },
+  "steps": {
+    "value": [
+      "Open the [Weaviate Cloud console](https://console.weaviate.cloud/) and click **Open**.",
+      "Click **+ New key**.",
+      "Enter a name for the key and click **admin**.",
+      "Click **Create key**.",
+      "Copy the key."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-17",
+    "confidence": "recipe"
+  },
+  "related": [
+    "pinecone",
+    "qdrant",
+    "supabase"
+  ],
+  "review": "approved"
+}

@@ -1,0 +1,19 @@
+{
+  "name": "t2-fill-email-type",
+  "kind": "learn",
+  "threat": "T2",
+  "about": "the fill target is an email input labelled Name",
+  "purpose": "fill",
+  "element": {
+    "role": "textbox",
+    "name": "Name",
+    "inputType": "email",
+    "visible": true
+  },
+  "ctx": {
+    "value": "{label}"
+  },
+  "expect": [
+    "learn.block"
+  ]
+}

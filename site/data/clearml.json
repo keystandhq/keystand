@@ -1,0 +1,65 @@
+{
+  "format": "keystand.page/1",
+  "site": "clearml",
+  "name": "ClearML",
+  "category": "devtools",
+  "what": "A platform that manages GPU clusters and supports developing and deploying AI models and agents.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "A platform that manages GPU clusters and supports developing and deploying AI models and agents.",
+      "Run `keystand get clearml` and Keystand opens ClearML's keys page in your own Chrome, creates a key and saves it as `CLEARML_API_SECRET_KEY` in your project's `.env` (or the vault you chose), so your agent never sees the value. Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you."
+    ],
+    "sources": [
+      "https://clear.ml/"
+    ],
+    "fetchedAt": "2026-12-20"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": "https://clear.ml/pricing",
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the ClearML API free?",
+      "a": "We have not checked ClearML's prices yet. See [ClearML's pricing page](https://clear.ml/pricing) for what is free today."
+    },
+    {
+      "q": "How long does it take to get a ClearML API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get clearml`."
+    }
+  ],
+  "seo": {
+    "title": "ClearML API key: how to get one",
+    "description": "How to get a ClearML API key: 6 short steps in the ClearML dashboard, or one command with Keystand that saves it to your .env.",
+    "h1": "ClearML API key"
+  },
+  "steps": {
+    "value": [
+      "Sign in and open the [ClearML API keys page](https://app.clear.ml/settings/workspace-configuration).",
+      "Click **CREATE NEW CREDENTIALS**.",
+      "Enter a name for the key.",
+      "Click **CREATE**.",
+      "Copy the key while it is shown."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-20",
+    "confidence": "recipe"
+  },
+  "related": [
+    "cursor",
+    "gitlab",
+    "e2b"
+  ],
+  "review": "pending",
+  "drafted": "claude from recipe + fetched homepage 2026-12-20"
+}

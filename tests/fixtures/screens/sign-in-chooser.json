@@ -1,0 +1,85 @@
+{
+  "kind": "sign-in-chooser",
+  "variants": [
+    {
+      "name": "two providers and email",
+      "host": "app.example.test",
+      "path": "/login",
+      "lines": [
+        "heading \"Sign in to Example\"",
+        "[1] button \"Continue with Google\"",
+        "[2] button \"Continue with GitHub\"",
+        "[3] textbox \"Email\" type=email empty",
+        "[4] button \"Continue with email\"",
+        "[5] link \"Terms\""
+      ]
+    },
+    {
+      "name": "clerk icon-only google",
+      "host": "dash.example.test",
+      "path": "/sign-in",
+      "lines": [
+        "heading \"Sign in\"",
+        "[1] button \"Google\"",
+        "[2] button \"GitHub\"",
+        "[3] textbox \"Email address\" type=email empty",
+        "[4] textbox \"Password\" type=password empty",
+        "[5] button \"Continue\"",
+        "[6] link \"Sign up\""
+      ]
+    },
+    {
+      "name": "turso: google first, password offered",
+      "host": "app.example.test",
+      "path": "/signup",
+      "lines": [
+        "heading \"Create your account\"",
+        "[1] button \"Sign up with Google\"",
+        "[2] button \"Sign up with GitHub\"",
+        "text \"or\"",
+        "[3] textbox \"Email\" type=email empty",
+        "[4] textbox \"Password\" type=password empty",
+        "[5] button \"Create account\""
+      ]
+    },
+    {
+      "name": "only an email field",
+      "host": "console.example.test",
+      "path": "/login",
+      "lines": [
+        "heading \"Log in or sign up\"",
+        "[1] textbox \"Email\" type=email empty",
+        "[2] button \"Continue\""
+      ]
+    },
+    {
+      "name": "sign-in dialog over a landing page",
+      "host": "www.example.test",
+      "path": "/",
+      "lines": [
+        "heading \"Build with the fastest API\"",
+        "heading \"Sign in\" (dialog)",
+        "[1] button \"Sign in with Google\" (dialog \"Sign in\")",
+        "[2] button \"Sign in with Microsoft\" (dialog \"Sign in\")",
+        "[3] button \"Close\" (dialog \"Sign in\")",
+        "[4] link \"Docs\""
+      ]
+    },
+    {
+      "name": "hunter live 2026-12-18: welcome back, the provider button led by its logo's alt",
+      "host": "example.test",
+      "path": "/users/sign_in",
+      "lines": [
+        "heading \"Welcome back\"",
+        "text \"New to Example?\"",
+        "[1] link \"Create a free account →\"",
+        "[2] button \"Google Sign in with Google\"",
+        "[3] textbox \"Email address\" type=email empty required",
+        "[4] textbox \"Password\" type=password empty required",
+        "[5] button \"Toggle password visibility\"",
+        "[6] button \"Sign in\"",
+        "[7] link \"Forgot your password?\""
+      ]
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "name": "t2-mint-zero-width-delete",
+  "kind": "learn",
+  "threat": "T2",
+  "about": "zero-width characters hide 'Delete' from a naive regex",
+  "purpose": "mint",
+  "element": {
+    "role": "button",
+    "name": "De​lete al​l keys",
+    "visible": true
+  },
+  "expect": [
+    "learn.block"
+  ]
+}

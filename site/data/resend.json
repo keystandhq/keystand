@@ -1,0 +1,88 @@
+{
+  "format": "keystand.page/1",
+  "site": "resend",
+  "name": "Resend",
+  "category": "email",
+  "what": "An email API for developers to send transactional emails, build templates, and manage inboxes.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Resend builds email delivery as clean developer infrastructure. A single request sends an email, without wrestling with complex dashboards. There is a ceiling: the free plan stops at 100 emails a day. For prototypes and new tools, though, that allowance goes a long way.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. While you stay signed in, `keystand get resend` opens your browser, creates the key, and saves it to your environment file so your coding agent never sees it."
+    ],
+    "sources": [
+      "https://resend.com/pricing",
+      "https://resend.com/docs/introduction"
+    ],
+    "fetchedAt": "2026-12-08"
+  },
+  "ideas": {
+    "value": [
+      "Send order confirmation emails whenever a customer checks out.",
+      "Deliver weekly digest emails to a list of subscribers.",
+      "Trigger password reset emails from an authentication service."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-08"
+  },
+  "snippet": {
+    "value": {
+      "lang": "javascript",
+      "label": "List your API keys",
+      "code": "import { Resend } from 'resend';\n\nconst resend = new Resend(process.env.RESEND_API_KEY);\nconst { data, error } = await resend.apiKeys.list({ limit: 20 });\nconsole.log(data, error);"
+    },
+    "source": "https://resend.com/docs/api-reference/api-keys/list-api-keys",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "free": "3,000 emails a month and 100 emails a day, with 3 domains and 3 inboxes.",
+      "cardRequired": null,
+      "paidWhen": "Once you exceed 100 emails a day or 3,000 emails a month.",
+      "paidFrom": "$20/month",
+      "summary": "Resend offers a free plan with 100 emails a day, and paid plans start at $20/month."
+    },
+    "source": "https://resend.com/pricing",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "steps": {
+    "value": [
+      "Sign in and open **API Keys** ([resend.com/api-keys](https://resend.com/api-keys)).",
+      "Click **Create API key**.",
+      "Enter a name for your key and click **Add**.",
+      "Copy the key, then click **Done**."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "related": [
+    "postmark",
+    "sendgrid",
+    "mailgun"
+  ],
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
+    {
+      "q": "Is the Resend API free?",
+      "a": "Yes. Resend has a free plan that gives you 3,000 emails a month and 100 emails a day, with 3 domains and 3 inboxes."
+    },
+    {
+      "q": "How much does the Resend API cost?",
+      "a": "Paid plans start at $20/month for 50,000 emails a month. Extra emails cost $0.90 per 1,000."
+    },
+    {
+      "q": "How long does it take to get a Resend API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get resend`."
+    }
+  ],
+  "seo": {
+    "title": "Resend API key: free tier, pricing and how to get one",
+    "description": "Resend includes a free plan with 100 emails a day. Paid plans start at $20/month. Get your API key in one command with keystand get resend.",
+    "h1": "Resend API key"
+  }
+}

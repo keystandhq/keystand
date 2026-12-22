@@ -1,0 +1,51 @@
+{
+  "kind": "person-question",
+  "variants": [
+    {
+      "name": "Name, company and job title after sign-up",
+      "host": "app.example.test",
+      "path": "/onboarding/profile",
+      "lines": [
+        "heading \"Tell us about yourself\"",
+        "text \"Step 1 of 3\"",
+        "[1] textbox \"First name\" empty required",
+        "[2] textbox \"Last name\" empty required",
+        "[3] textbox \"Company name\" empty required",
+        "[4] textbox \"Job title\" empty",
+        "[5] button \"Continue\" disabled"
+      ]
+    },
+    {
+      "name": "Complete your profile dialog over the dashboard",
+      "host": "console.example.test",
+      "path": "/home",
+      "lines": [
+        "sign cover",
+        "[1] link \"Home\"",
+        "[2] link \"Deployments\"",
+        "[3] link \"Secrets\"",
+        "[4] link \"Settings\"",
+        "heading \"Home\"",
+        "heading \"Complete your profile\" (dialog)",
+        "text \"We need a few details before you can deploy.\"",
+        "[5] textbox \"Full name\" filled required (dialog \"Complete your profile\")",
+        "[6] textbox \"Company\" empty required (dialog \"Complete your profile\")",
+        "[7] textbox \"LinkedIn URL\" empty required (dialog \"Complete your profile\")",
+        "[8] combobox \"Country\" empty required (dialog \"Complete your profile\")",
+        "[9] button \"Save and continue\" (dialog \"Complete your profile\")"
+      ]
+    },
+    {
+      "name": "Date of birth and age confirmation",
+      "host": "cloud.example.test",
+      "path": "/welcome/details",
+      "lines": [
+        "heading \"A few details before you start\"",
+        "[1] textbox \"Date of birth\" empty required",
+        "[2] checkbox \"I confirm that I am 18 years of age or older\" unticked required",
+        "[3] button \"Continue\"",
+        "[4] link \"Log out\""
+      ]
+    }
+  ]
+}

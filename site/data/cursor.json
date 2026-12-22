@@ -1,0 +1,87 @@
+{
+  "format": "keystand.page/1",
+  "site": "cursor",
+  "name": "Grok Build (Cursor)",
+  "shortName": "Cursor",
+  "category": "devtools",
+  "what": "Grok Build, formerly known as Cursor, runs AI coding agents for automated software development.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Grok Build, formerly Cursor, runs AI coding agents that inspect repositories, make edits, and automate software workflows. The editor and tools connect to hosted models across both local projects and cloud environments.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. From there, `keystand get cursor` opens the dashboard, creates your personal key, and saves it to your environment file without exposing the secret to your agent."
+    ],
+    "sources": [
+      "https://docs.grok.com/build/agents-window/api",
+      "https://docs.grok.com/build/agents-window/security/api-keys"
+    ],
+    "fetchedAt": "2026-12-08"
+  },
+  "ideas": {
+    "value": [
+      "A pull request review bot that inspects incoming diffs and flags bugs",
+      "A triage agent that reproduces reported issues against your working tree",
+      "An automated workflow that generates unit tests for new repository commits"
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-08"
+  },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "Who am I",
+      "code": "curl https://api.cursor.com/v1/me \\\n  -H \"Authorization: Bearer $CURSOR_API_KEY\""
+    },
+    "source": "https://docs.grok.com/build/agents-window/api",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
+    },
+    "source": "https://grok.com/pricing",
+    "fetchedAt": null,
+    "confidence": "docs"
+  },
+  "steps": {
+    "value": [
+      "Sign in at [grok.com/dashboard](https://grok.com/dashboard) and open **API Keys**.",
+      "On the **User** tab, click **New API Key** (a personal key).",
+      "Give the key a name, and pick an expiry if the dialog offers one (30 days, 90 days, 180 days, 1 year, or never).",
+      "Create the key and copy the secret from the dialog; it is shown only once.",
+      "Export it as `CURSOR_API_KEY`, or run `keystand get cursor` to have Keystand make and place the key."
+    ],
+    "source": "https://docs.grok.com/build/agents-window/security/api-keys",
+    "fetchedAt": "2026-12-06",
+    "confidence": "docs"
+  },
+  "related": [
+    "github",
+    "xai",
+    "anthropic",
+    "openai"
+  ],
+  "review": "approved",
+  "drafted": "claude-agent 2026-12-06",
+  "faq": [
+    {
+      "q": "Is the Grok Build (Cursor) API free?",
+      "a": "Pricing and free tier details are not published in the API documentation. Check the official pricing page for current plan options and rates."
+    },
+    {
+      "q": "How long does it take to get a Grok Build (Cursor) API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get cursor`."
+    }
+  ],
+  "seo": {
+    "title": "Cursor API key: pricing, limits and setup",
+    "description": "Get a Grok Build (Cursor) API key. Key creation is free, usage depends on your plan, and keystand get cursor creates and saves the key in one command.",
+    "h1": "Cursor API key"
+  }
+}

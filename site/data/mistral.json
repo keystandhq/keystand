@@ -1,0 +1,101 @@
+{
+  "format": "keystand.page/1",
+  "site": "mistral",
+  "name": "Mistral AI",
+  "category": "llm-inference",
+  "what": "General-purpose, coding, and multimodal AI models served through Mistral Studio.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Mistral builds fast, capable language models for reasoning and coding. Developers use Studio to run models like Mistral Large and Mistral Small without managing their own hardware.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Once you are logged in, `keystand get mistral` opens your dashboard, creates the key, and saves it straight to your environment or vault so your agent never sees it."
+    ],
+    "sources": [
+      "https://mistral.ai/pricing",
+      "https://docs.mistral.ai/getting-started/quickstarts/studio/activate-and-generate-api-key"
+    ],
+    "fetchedAt": "2026-12-09"
+  },
+  "ideas": {
+    "value": [
+      "Build a code review tool that analyzes pull requests using Mistral Large.",
+      "Create a document summarizer that extracts key takeaways from text files.",
+      "Add an automated terminal assistant that translates natural language into shell commands."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-09"
+  },
+  "snippet": {
+    "value": {
+      "lang": "bash",
+      "label": "Send one chat message",
+      "code": "curl https://api.mistral.ai/v1/chat/completions \\\n  -H \"Authorization: Bearer $MISTRAL_API_KEY\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"model\": \"mistral-small-latest\", \"messages\": [{\"role\": \"user\", \"content\": \"Hello\"}]}'"
+    },
+    "source": "https://docs.mistral.ai/getting-started/quickstarts/studio/activate-and-generate-api-key",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": false,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": "Mistral API models are billed per million tokens, including Mistral Large at $0.5 /M input and $1.5 /M output tokens."
+    },
+    "source": "https://mistral.ai/pricing",
+    "fetchedAt": "2026-12-09",
+    "confidence": "docs"
+  },
+  "steps": {
+    "value": [
+      "Sign in to [console.mistral.ai](https://console.mistral.ai) on an account with active API billing.",
+      "Open **API Keys** ([console.mistral.ai/api-keys](https://console.mistral.ai/api-keys)).",
+      "Click **New key**, enter a key name, choose an expiration date and connector scope, and click **New key**.",
+      "Copy the key before closing the confirmation dialog; it will not be shown again."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "related": [
+    "anthropic",
+    "cohere",
+    "groq",
+    "openai"
+  ],
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
+    {
+      "q": "Is the Mistral AI API free?",
+      "a": "No, the Mistral AI API does not have a free tier. Usage is billed based on token consumption, so you need an account with active billing to use it."
+    },
+    {
+      "q": "How much does the Mistral AI API cost?",
+      "a": "Pricing is calculated per million tokens for inputs and outputs. For example, Mistral Large costs $0.5 /M tokens in and $1.5 /M tokens out."
+    },
+    {
+      "q": "How long does it take to get a Mistral AI API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get mistral`."
+    }
+  ],
+  "seo": {
+    "title": "Mistral AI API key: is it free? Pricing and how to get one",
+    "description": "The Mistral AI API key has no free tier and is billed per token. Set up your account, then save your key with one command: keystand get mistral.",
+    "h1": "Mistral AI API key"
+  },
+  "errors": {
+    "value": [
+      {
+        "when": "invalid",
+        "sdk": "HTTP 401",
+        "text": "{\"detail\":\"Invalid API Key\"}"
+      }
+    ],
+    "source": "https://docs.mistral.ai/getting-started/quickstarts/studio/activate-and-generate-api-key",
+    "fetchedAt": "2026-12-15",
+    "confidence": "docs"
+  }
+}

@@ -1,0 +1,78 @@
+{
+  "format": "keystand.page/1",
+  "site": "upstash",
+  "name": "Upstash",
+  "category": "database",
+  "what": "Serverless Redis, messaging, and vector database services with per-request pricing.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Upstash provides serverless data services like Redis and message queues that scale down to zero and charge per request. It lets you run caching and background tasks without managing servers or paying for idle time.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Keystand takes care of the key: run `keystand get upstash` in your terminal, and it opens your browser, creates the key, and saves it straight to your environment."
+    ],
+    "sources": [
+      "https://upstash.com/pricing/redis"
+    ],
+    "fetchedAt": "2026-12-09"
+  },
+  "ideas": {
+    "value": [
+      "Add a Redis rate limiter to an API route to protect against traffic spikes.",
+      "Cache database query results in Redis with automatic key expiration.",
+      "Queue background jobs for processing incoming webhook events."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-09"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "free": "250MB data size and 500K commands per month.",
+      "cardRequired": null,
+      "paidWhen": "When you enter your credit card to upgrade to the pay-as-you-go plan.",
+      "paidFrom": "$0.20 per 100K commands",
+      "summary": "Free for 250MB data size and 500K commands per month, then $0.20 per 100K commands on pay as you go."
+    },
+    "source": "https://upstash.com/pricing/redis",
+    "fetchedAt": "2026-12-09",
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Upstash API free?",
+      "a": "Yes. Upstash offers a free tier that includes 250MB data size and 500K commands per month."
+    },
+    {
+      "q": "How much does the Upstash API cost?",
+      "a": "Pay as you go pricing is $0.20 per 100K commands. If you stay within 250MB data size and 500K commands per month, it is free."
+    },
+    {
+      "q": "How long does it take to get an Upstash API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get upstash`."
+    }
+  ],
+  "seo": {
+    "title": "Upstash API key: free tier, pricing and how to get one",
+    "description": "Upstash offers a free tier, then pay as you go from $0.20 per 100K commands. Get your Upstash API key in one command: keystand get upstash.",
+    "h1": "Upstash API key"
+  },
+  "steps": {
+    "value": [
+      "Go to the [API keys page](https://console.upstash.com/account/api) and click **Create API key**.",
+      "Enter a name for the key.",
+      "Select **Read Only** and **30 days**.",
+      "Click **Submit** to create the key.",
+      "Copy the key."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-09",
+    "confidence": "recipe"
+  },
+  "related": [
+    "supabase",
+    "neon",
+    "pinecone",
+    "vercel"
+  ],
+  "review": "approved"
+}

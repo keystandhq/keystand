@@ -1,0 +1,10 @@
+name: flutterapp
+environment:
+  sdk: ">=3.0.0 <4.0.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_dotenv: ^5.1.0
+flutter:
+  assets:
+    - .env

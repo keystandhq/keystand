@@ -1,0 +1,129 @@
+{
+  "format": "keystand.brief/1",
+  "site": "github",
+  "name": "GitHub personal access tokens",
+  "updated": "2026-12-05",
+  "domains": {
+    "value": {
+      "official": ["github.com", "api.github.com"],
+      "docs": ["docs.github.com"]
+    },
+    "source": "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://github.com/settings/personal-access-tokens",
+      "loginUrl": "https://github.com/login",
+      "signupUrl": "https://github.com/signup"
+    },
+    "source": "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs give the path Settings > Developer settings > Personal access tokens > Fine-grained tokens, not the exact URL; the URL here is the stable settings path and the login and signup URLs are common GitHub paths, none stated on this page. Docs also give a pre-fill form at https://github.com/settings/personal-access-tokens/new with query parameters (name, description, target_name, expires_in, permissions). The dashboard needs login."
+  },
+  "keyTypes": {
+    "value": {
+      "types": [
+        { "kind": "user", "name": "Fine-grained personal access token", "what": "Limited to one user or organization as resource owner, optionally specific repositories, with per-permission access. Tied to the user. Organizations can require approval. Limit of 50 per user." },
+        { "kind": "user", "name": "Personal access token (classic)", "what": "Scope-based token covering all repositories the user can reach. Less secure; needed for some cases fine-grained tokens cannot do." }
+      ],
+      "preferForAgents": "user"
+    },
+    "source": "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "For an agent: a fine-grained token limited to named repositories, minimal permissions and a short expiry. Docs say long-lived integrations should use a GitHub App instead."
+  },
+  "keyFormat": {
+    "value": { "prefix": "github_pat_", "prefixes": ["github_pat_", "ghp_"], "regex": null, "length": null },
+    "source": "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/about-authentication-to-github",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "github_pat_ = fine-grained, ghp_ = classic. Body length and alphabet are not given on these pages."
+  },
+  "shownOnce": {
+    "value": null,
+    "source": "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "The creation steps mention copying the new token but this page does not state that it is shown only once. Not confirmed from docs."
+  },
+  "perms": {
+    "value": {
+      "model": "resources",
+      "options": ["Resource owner: one user or organization", "Repository access: public only, all repositories, or selected repositories", "Per-permission levels (repository, organization and account permissions)", "Classic tokens: OAuth-style scopes"]
+    },
+    "source": "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Fine-grained tokens always include read-only access to public repositories. A token never exceeds its owner's own access. Known gaps: multiple organizations at once, Packages, Checks API, user-owned Projects."
+  },
+  "expiry": {
+    "value": { "options": ["Chosen at creation; custom lifetimes", "Infinite allowed unless blocked by an organization or enterprise maximum lifetime policy"], "default": null, "neverExpires": true },
+    "source": "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Tokens not used for a year are removed automatically. Preset durations are not listed on this page."
+  },
+  "spendLimit": {
+    "value": { "perKey": false, "options": [] },
+    "source": "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "No per-token spend limit exists in docs; tokens carry permissions, not billing."
+  },
+  "envVars": {
+    "value": { "primary": "GH_TOKEN", "aliases": ["GITHUB_TOKEN"] },
+    "source": "https://docs.github.com/en/actions/using-workflows/using-github-cli-in-workflows",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "GitHub CLI reads GH_TOKEN. GITHUB_TOKEN is the name of the built-in Actions token; tools commonly accept it too. The gh CLI manual is on a host outside the registry-style allowed set and is not cited."
+  },
+  "check": {
+    "value": {
+      "url": "https://api.github.com/user",
+      "method": "GET",
+      "header": "Authorization",
+      "value": "Bearer {key}",
+      "valid": [200],
+      "invalid": [401]
+    },
+    "source": "https://docs.github.com/en/rest/authentication/authenticating-to-the-rest-api",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "GET /user needs no extra permission for a valid token (not stated on the cited page). Invalid code seen with a bogus key on 2026-12-05 (also 401 from /rate_limit). Authenticated calls count against the rate limit."
+  },
+  "revoke": {
+    "value": {
+      "where": "https://github.com/settings/personal-access-tokens",
+      "how": "Settings > Developer settings > Personal access tokens, pick Fine-grained tokens or Tokens (classic), then Delete. Deleting a token used to create a deploy key also deletes that deploy key."
+    },
+    "source": "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Leaked tokens belonging to someone else can be reported through a REST revocation request."
+  },
+  "managementApi": {
+    "value": {
+      "exists": false,
+      "docs": null,
+      "needs": "No REST API to create personal access tokens is documented; creation is through the web UI. Docs point organizations to GitHub Apps for automation."
+    },
+    "source": "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Absence inferred from the page; not an explicit statement. Not an apiMint candidate."
+  },
+  "tos": {
+    "value": {
+      "automation": "Not reviewed: no automation clause was read.",
+      "url": null
+    },
+    "source": "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "notes": "Organization owners can require approval of fine-grained tokens (token stays pending and read-only on public data until approved) and set maximum lifetime policies."
+}
