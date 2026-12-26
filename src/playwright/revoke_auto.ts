@@ -29,6 +29,17 @@ import type { RevokeWhy } from "../core/revoke_why.ts";
 import { COLUMNS_RE, isEmptyMessage, keyCount, type PageRow, readRows } from "./revoke.ts";
 import { declineBanners, type LayerPage } from "./layers.ts";
 import { rowStable } from "./rows.ts";
+import { navFlag } from "./nav_flags.ts";
+
+// navmodel-engine (dev branch only): fixed words and counts for a `row-not-pinned` stop, written only when the marker file exists
+// (the runner's env is cleared, HOME included, so a file beside this checkout is the switch). Never page text, never a key.
+function navDbg(o: Record<string, unknown>): void {
+  try {
+    const dir = new URL("../../../navmodel/s5/run", import.meta.url).pathname; // wt-s3/src/playwright -> keystand-runs/navmodel/s5/run
+    Deno.statSync(`${dir}/DEBUG_REVOKE`);
+    Deno.writeTextFileSync(`${dir}/revoke_debug.log`, JSON.stringify({ t: new Date().toISOString(), ...o }) + "\n", { append: true, mode: 0o600 });
+  } catch { /* off */ }
+}
 import type { PwPage } from "./run.ts";
 import { watchRequests } from "./revoke_proof.ts";
 import { cleanEmailConfirm } from "../core/recipe/email_confirm.ts";
@@ -167,7 +178,7 @@ export async function revokeAuto(
     }
   };
   const controlsOf = (n: number) => ev1(listControls, { scope: `[data-ks-row="${n}"]`, attr: "data-ks-ctl" });
-  const layerControls = () => ev1(listControls, { scope: "[data-ks-lay-root]", attr: "data-ks-lay", items: true });
+  const layerControls = () => ev1(listControls, { scope: "[data-ks-lay-root]", attr: "data-ks-lay", items: true, ...(navFlag("KEEP_DISABLED") ? { keepDisabled: true } : {}) });
   const saysEmpty = (text: string) => text.split("\n").some((l) => isEmptyMessage(l)) || keyCount(text) === 0;
   const reach = async (url: string) => {
     await page.goto(url, { waitUntil: "domcontentloaded" });
@@ -333,12 +344,14 @@ export async function revokeAuto(
       !nowRow || nowRow.n !== row.n || rowStable(nowRow.text) !== rowStable(row.text) ||
       (nd.action === "pick" && !nd.clear && !a.sure)
     ) {
+      navDbg({ at: "last-look", nd: nd.action, clear: nd.action === "pick" ? nd.clear : null, nowRow: !!nowRow, sameN: nowRow ? nowRow.n === row.n : null, sameText: nowRow ? rowStable(nowRow.text) === rowStable(row.text) : null, lenA: row.text.length, lenB: nowRow ? nowRow.text.length : -1, rowsA: rows.length, rowsB: now.length, tools: nd.action === "pick" ? nd.pick.tools : null });
       return stop("step-failed", "row-not-pinned");
     }
     row = nowRow;
     const pick = pickRowControl(await readRow(row.n), opts);
     seenNames = pick.names;
     if ("stop" in pick || pick.tier !== first.tier || pick.pick !== first.pick) {
+      navDbg({ at: "second-pick", stop: "stop" in pick ? pick.stop : null, tierA: "tier" in first ? first.tier : null, tierB: "tier" in pick ? pick.tier : null, pickA: "pick" in first ? first.pick : null, pickB: "pick" in pick ? pick.pick : null });
       return stop("step-failed", "row-not-pinned");
     }
 
@@ -366,7 +379,7 @@ export async function revokeAuto(
     const listUrl = a.openVia ? (page.url() || a.url) : a.url;
 
     // ---------------------------------------------------------------- 3. press once, then only what the press opened
-    if (!await ev1(markBefore, row.n)) return stop("step-failed", "row-not-pinned");
+    if (!await ev1(markBefore, row.n)) { navDbg({ at: "mark-before-press" }); return stop("step-failed", "row-not-pinned"); }
     if (!await press(`[data-ks-row="${row.n}"] [data-ks-ctl="${pick.pick}"]`)) return stop("step-failed", "other");
     let lay = await settle();
     if (!onDomain(page.url())) return stop("revoke-refused", "off-domain");
@@ -398,7 +411,7 @@ export async function revokeAuto(
             item.stop === "menu-item-not-found" && pick.tier === "opener" ? "opener-not-found" : item.stop,
           );
         }
-        if (!await ev1(markBefore, row.n)) return stop("step-failed", "row-not-pinned");
+        if (!await ev1(markBefore, row.n)) { navDbg({ at: "mark-before-item" }); return stop("step-failed", "row-not-pinned"); }
         if (!await press(`[data-ks-lay="${item.pick}"]`)) return stop("step-failed", "other");
         about = true;
         lay = await settle();

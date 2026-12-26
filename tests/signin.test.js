@@ -858,6 +858,20 @@ test("magic link: the message must be from the recipe's sender and recent", () =
   assert.strictEqual(S.signInMagicMessage(null, cfg), "no-email");
 });
 
+test("magic link (navmodel-engine, opt-in selfFirst): an on-domain sign-in link carrying an encoded callbackUrl is the link itself", () => {
+  const D = ["example.com"];
+  const CB = "https://app.example.com/api/auth/callback/resend?callbackUrl=https%3A%2F%2Fapp.example.com%2Foverview&token=placeholder&email=x%40example.com";
+  const links = [{ href: CB, text: "Sign in" }, { href: CB, text: CB }, { href: "https://www.example.com/", text: "example" }];
+  assert.deepStrictEqual(S.signInMagicPick(links, D), { url: "https://app.example.com/overview" }, "default (extension): unchanged, the old unwrap");
+  assert.deepStrictEqual(S.signInMagicPick(links, D, { selfFirst: true }), { url: CB }, "selfFirst: the callback link itself, token kept");
+  // a real on-domain click tracker (no sign-in word in its own path) is still unwrapped under selfFirst
+  const AH = "https://app.example.com/ahoy/messages/abc/click?url=https%3A%2F%2Fapp.example.com%2Fauth%2Fmagic%3Ftoken%3Dp";
+  assert.deepStrictEqual(S.signInMagicPick([{ href: AH, text: "Sign in" }], D, { selfFirst: true }), { url: "https://app.example.com/auth/magic?token=p" });
+  // off-domain stays off-domain; http stays refused
+  assert.deepStrictEqual(S.signInMagicPick([{ href: "https://example.com.evil.example/api/auth/callback/x?callbackUrl=https%3A%2F%2Fapp.example.com%2F", text: "Sign in" }], D, { selfFirst: true }).url, "https://app.example.com/", "off-domain wrapper: old tracker rule, destination gate");
+  assert.deepStrictEqual(S.signInMagicPick([{ href: "http://app.example.com/api/auth/callback/x?token=p", text: "Sign in" }], D, { selfFirst: true }), { reason: "link-not-https" });
+});
+
 test("magic link: exactly one https sign-in link on the recipe's domains; several, off-domain or http stop", () => {
   const D = ["example.com"];
   const footer = [{ href: "https://app.example.com/unsubscribe?u=placeholder", text: "Unsubscribe" }, { href: "https://www.example.com/privacy", text: "Privacy" }];

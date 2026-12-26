@@ -120,7 +120,7 @@ export function addBoxRows(a: { strings: string[]; start: number; needCtl?: bool
 /** Every pressable thing inside row `n` (or, with `layer`, inside what the last press opened: see openedLayer), each tagged
  * `attr`=<i>. Buttons, links, menu openers, and an icon that is itself clickable. A control that only wraps another one
  * is not a second control. Hidden ones are not listed: hover the row first. */
-export function listControls(a: { scope: string; attr: string; items?: boolean }): PageCtl[] {
+export function listControls(a: { scope: string; attr: string; items?: boolean; keepDisabled?: boolean }): PageCtl[] {
   const clean = (s: unknown, max = 80) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, max);
   document.querySelectorAll(`[${a.attr}]`).forEach((e) => e.removeAttribute(a.attr));
   const roots = Array.from(document.querySelectorAll(a.scope));
@@ -128,7 +128,10 @@ export function listControls(a: { scope: string; attr: string; items?: boolean }
   const vis = (e: Element) => {
     if ((e as HTMLElement).getClientRects().length === 0) return false;
     const cs = getComputedStyle(e);
-    return cs.visibility !== "hidden" && cs.pointerEvents !== "none";
+    // navmodel-engine (opt-in keepDisabled): a disabled button drawn with `pointer-events: none` (shadcn's disabled style) is still
+    // shown; it is listed, marked disabled, so a type-to-confirm dialog's Delete is seen before the word is typed (S5 loop 2, OpenStatus)
+    const off = (e as HTMLButtonElement).disabled === true || e.getAttribute("aria-disabled") === "true";
+    return cs.visibility !== "hidden" && (cs.pointerEvents !== "none" || (a.keepDisabled === true && off));
   };
   const CTL =
     "button, a[href], [role=button], [role=link], [role=menuitem], [role=menuitemradio], [aria-haspopup], summary, input[type=button], input[type=submit]" +

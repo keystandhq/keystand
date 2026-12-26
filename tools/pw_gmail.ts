@@ -213,7 +213,7 @@ export function emailCodeReader(
 /** The extension's pure functions a sign-in link needs (extension/signin.js). */
 export interface MagicFns {
   signInMagicMessage: (top: unknown, cfg: { from?: string; since?: number; now?: number }) => string | null;
-  signInMagicPick: (links: unknown, domains: string[]) => { url?: string; reason?: string };
+  signInMagicPick: (links: unknown, domains: string[], opts?: { selfFirst?: boolean }) => { url?: string; reason?: string };
   signInSenderMatches: (email: string, from: string) => boolean;
 }
 
@@ -308,7 +308,7 @@ export function magicLinkReader(
       if (!who || !own(who) || !fns.signInSenderMatches(who, sender)) return { reason: "wrong-sender" };
       if (typeof msg.at !== "number" || msg.at < floor) return { reason: "message-stale" };
       if (!Array.isArray(msg.links) || !msg.links.length) return { reason: "no-link" };
-      const pick = fns.signInMagicPick(msg.links, domains) as { url?: string; reason?: string; tracked?: boolean };
+      const pick = fns.signInMagicPick(msg.links, domains, { selfFirst: Deno.env.get("KEYSTAND_NAV_MAGIC_SELF") === "1" }) as { url?: string; reason?: string; tracked?: boolean };
       // the extension also follows one opaque click-tracker and judges where it lands; here a link is opened only when its
       // own address is on the recipe's domains (a tracker's wrapped destination is unwrapped by the pick and counts)
       if (pick.url && pick.tracked) return { reason: "link-off-domain" };

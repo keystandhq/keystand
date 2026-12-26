@@ -123,6 +123,7 @@ export const CHECK_HOSTS: readonly string[] = [
   "asr.api.speechmatics.com",
   "api.cartesia.ai",
   "healthchecks.io", // navmodel-engine (dev only): S5 Healthchecks check host, from its API docs
+  "api.openstatus.dev", // navmodel-engine (dev only): S5 loop 2 OpenStatus check host, from its OpenAPI document
   "api.novita.ai",
   "agents.lumalabs.ai",
   "uptime.betterstack.com",

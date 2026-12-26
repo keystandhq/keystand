@@ -211,6 +211,17 @@
         "recipes/groq.json (maintainer-verified: docs-only)"
       ]
     },
+    "openstatus": {
+      "domains": [
+        "openstatus.dev"
+      ],
+      "reviewed": "2026-12-27",
+      "evidence": [
+        "https://www.openstatus.dev/tooling/api.md",
+        "https://api.openstatus.dev/openapi-v1.json",
+        "navmodel S5 loop 2 reach trace (dev branch navmodel-engine only)"
+      ]
+    },
     "healthchecks": {
       "domains": [
         "healthchecks.io"

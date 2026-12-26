@@ -201,7 +201,12 @@ function trackedDest(u, domains) {
   return null;
 }
 
-function signInMagicPick(links, domains) {
+// navmodel-engine (dev branch only, opt-in `opts.selfFirst`, never set by the extension): an https link that is itself on the
+// recipe's domains and whose OWN path is a sign-in path (Auth.js /api/auth/callback/<provider>?token=..&callbackUrl=https%3A..)
+// is the link, not a tracker: its encoded callbackUrl is where the site goes AFTER the token, so unwrapping it would open the
+// destination without the token (S5 loop 2, OpenStatus: the reader opened /overview and the session never began).
+function signInMagicPick(links, domains, opts) {
+  const selfFirst = !!(opts && opts.selfFirst);
   const LINKY = /(magic|sign[-_ ]?in|sign[-_ ]?up|signup|log[-_ ]?in|login|verif|confirm|auth|callback|passwordless|one[-_ ]?time|otp|token|activate|create[-_ ]?account|continue to)/i;
   const BAD = /(unsub|preferences?|privacy|terms|help|support|reset|\bpassword\b|report|abuse|feedback|survey)/i;
   const seen = [];
@@ -216,7 +221,8 @@ function signInMagicPick(links, domains) {
     let checkPath = u.pathname;
     // Unwrap both off-domain ESP click-trackers and on-domain click-trackers (e.g. Rails Ahoy
     // /ahoy/messages/<id>/click?url=...) so LINKY/BAD inspect the real destination path.
-    const d = trackedDest(u, domains);
+    const selfSignIn = selfFirst && onDomain && u.protocol === "https:" && LINKY.test(u.pathname) && !BAD.test(u.pathname);
+    const d = selfSignIn ? null : trackedDest(u, domains);
     if (d) {
       href = d.href;
       onDomain = true;
