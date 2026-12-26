@@ -234,6 +234,17 @@
         "navmodel S5 loop 6 reach trace (dev branch navmodel-engine only)"
       ]
     },
+    "kan": {
+      "domains": [
+        "kan.bn"
+      ],
+      "reviewed": "2026-12-27",
+      "evidence": [
+        "https://raw.githubusercontent.com/kanbn/kan/main/apps/docs/api-reference/introduction.mdx",
+        "https://github.com/kanbn/kan (NewApiKeyModal.tsx, ApiKeyList.tsx)",
+        "navmodel S5 loop 6 reach trace (dev branch navmodel-engine only)"
+      ]
+    },
     "openstatus": {
       "domains": [
         "openstatus.dev"

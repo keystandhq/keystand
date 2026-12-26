@@ -872,6 +872,20 @@ test("magic link (navmodel-engine, opt-in selfFirst): an on-domain sign-in link 
   assert.deepStrictEqual(S.signInMagicPick([{ href: "http://app.example.com/api/auth/callback/x?token=p", text: "Sign in" }], D, { selfFirst: true }), { reason: "link-not-https" });
 });
 
+test("magic link (navmodel-engine, selfFirst): of several on-domain sign-in-worded links, the ONE sign-in path with a token parameter", () => {
+  const D = ["example.cc"];
+  const V = "https://app.example.cc/api/auth/magic-link/verify?token=abcdefghijklmnopqrstuvwx&callbackURL=https%3A%2F%2Fapp.example.cc%2Fhome";
+  const links = [{ href: V, text: "Sign in" }, { href: V, text: V }, { href: "https://app.example.cc/login", text: "Log in to your dashboard" }];
+  assert.deepStrictEqual(S.signInMagicPick(links, D, { selfFirst: true }), { url: V });
+  assert.deepStrictEqual(S.signInMagicPick(links, D), { reason: "links-several" }, "default (extension): unchanged");
+  const two = [...links, { href: "https://app.example.cc/api/auth/magic-link/verify?token=zyxwvutsrqponmlkjihgfedcba", text: "Sign in" }];
+  assert.deepStrictEqual(S.signInMagicPick(two, D, { selfFirst: true }), { reason: "links-several" }, "two token links: no guess");
+  const short = [{ href: "https://app.example.cc/auth/verify?token=abc", text: "Sign in" }, { href: "https://app.example.cc/login", text: "Log in" }];
+  assert.deepStrictEqual(S.signInMagicPick(short, D, { selfFirst: true }), { reason: "links-several" }, "a short value is no one-time token");
+  const reset = [{ href: "https://app.example.cc/reset-password?token=abcdefghijklmnopqrstuvwx", text: "Reset" }, { href: "https://app.example.cc/login", text: "Log in" }];
+  assert.strictEqual(S.signInMagicPick(reset, D, { selfFirst: true }).url, "https://app.example.cc/login", "a reset link is never a sign-in link (BAD), the one left stands");
+});
+
 test("magic link: exactly one https sign-in link on the recipe's domains; several, off-domain or http stop", () => {
   const D = ["example.com"];
   const footer = [{ href: "https://app.example.com/unsubscribe?u=placeholder", text: "Unsubscribe" }, { href: "https://www.example.com/privacy", text: "Privacy" }];

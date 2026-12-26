@@ -1,11 +1,13 @@
 // navmodel-engine (dev branch only): listControls' opt-in keepDisabled. A type-to-confirm dialog's Delete drawn disabled with
 // `pointer-events: none` (shadcn) is listed (marked disabled) only with the flag; without it the product's behaviour is unchanged.
-import { assertEquals } from "jsr:@std/assert@1";
-import { createRequire } from "node:module";
+import { assertEquals } from "./_assert.ts";
 import { listControls } from "../../src/core/row_controls_page.ts";
 
-const require = createRequire(import.meta.url);
-const mini = require("../minidom.js");
+// tests/minidom.js is a CommonJS file; load it by evaluating its text (core_test.ts allows no node: imports here)
+// deno-lint-ignore no-explicit-any
+const mod: { exports: any } = { exports: {} };
+new Function("module", "exports", await Deno.readTextFile(new URL("../minidom.js", import.meta.url)))(mod, mod.exports);
+const mini = mod.exports;
 
 function page() {
   mini.install(["body",

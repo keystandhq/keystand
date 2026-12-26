@@ -1,6 +1,6 @@
 // navmodel-engine (dev branch only): lint's opt-in settings-hub exception. Without the marker file NAV_SETTINGS_HUB a click on
 // "Settings & Members" is a risky area (the product rule); with it, ONLY that exact label passes, and every other risky word still refuses.
-import { assert, assertEquals } from "jsr:@std/assert@1";
+import { assert, assertEquals } from "./_assert.ts";
 import { wordRules } from "../../src/core/recipe/lint_v1.ts";
 
 const MARK = new URL("../../../navmodel/s5/run/NAV_SETTINGS_HUB", import.meta.url).pathname;

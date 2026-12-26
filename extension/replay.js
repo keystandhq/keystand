@@ -819,7 +819,8 @@ var KR6 = (() => {
     const vis = (e) => {
       if (e.getClientRects().length === 0) return false;
       const cs = getComputedStyle(e);
-      return cs.visibility !== "hidden" && cs.pointerEvents !== "none";
+      const off = e.disabled === true || e.getAttribute("aria-disabled") === "true";
+      return cs.visibility !== "hidden" && (cs.pointerEvents !== "none" || a.keepDisabled === true && off);
     };
     const CTL = "button, a[href], [role=button], [role=link], [role=menuitem], [role=menuitemradio], [aria-haspopup], summary, input[type=button], input[type=submit]" + (a.items ? ', [role=option], li, [tabindex]:not([tabindex="-1"]), [data-radix-collection-item]' : "");
     const ICON = "svg, i, img, [class*=icon i]";

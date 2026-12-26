@@ -235,6 +235,21 @@ function signInMagicPick(links, domains, opts) {
   }
   const ok = [...new Set(seen.filter((x) => x.kind === "ok").map((x) => x.href))];
   if (ok.length === 1) return { url: ok[0] };
+  // navmodel-engine (dev only, with selfFirst; S5 loop 6, Databuddy: a Better Auth sign-in mail held the sign-in link AND other
+  // on-domain links with sign-in words, e.g. a "log in" footer): of several on-domain links, the ONE whose own path is a sign-in path
+  // and which carries a one-time token parameter (16+ characters) is the sign-in link. Two such links, or none: still several.
+  if (ok.length > 1 && selfFirst) {
+    const TOKEN_KEY = /^(token|code|otp|t|key|magic|verification_?token|login_?token)$/i;
+    const tok = ok.filter((h) => {
+      try {
+        const u = new URL(h);
+        if (!LINKY.test(u.pathname) || BAD.test(u.pathname)) return false;
+        for (const [k, v] of u.searchParams) if (TOKEN_KEY.test(k) && String(v).length >= 16) return true;
+        return false;
+      } catch (_) { return false; }
+    });
+    if (tok.length === 1) return { url: tok[0] };
+  }
   if (ok.length > 1) return { reason: "links-several" };
   if (seen.some((x) => x.kind === "link-not-https")) return { reason: "link-not-https" };
   // ESP click-trackers (brevo/sendgrid/mailchimp) wrap the sign-in link: the visible href is the

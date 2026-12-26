@@ -1242,6 +1242,57 @@
       }
     },
     {
+      "id": "kan.api",
+      "site": "kan",
+      "displayName": "Kan API key",
+      "secret": true,
+      "regex": "kan_[A-Za-z]{64}",
+      "prefixes": [
+        "kan_"
+      ],
+      "length": {
+        "min": 68,
+        "max": 68
+      },
+      "alphabet": "alpha",
+      "prefixCollisions": [],
+      "envVars": [
+        "KAN_API_KEY"
+      ],
+      "brief": null,
+      "recipe": "recipes/kan.json",
+      "display": {
+        "shape": "PREFIX_ONLY",
+        "confidence": "docs"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "Kan is open source: apps/web/src/views/settings/components/NewApiKeyModal.tsx creates keys with better-auth's apiKey plugin, prefix kan_; @better-auth/api-key draws defaultKeyLength 64 characters from a-z and A-Z only, no digits, so the generic key shape refuses it (navmodel-engine, S5 loop 6: a Kan key read was refused for exactly this)",
+      "confidence": "docs",
+      "sources": [
+        {
+          "kind": "docs",
+          "url": "https://github.com/kanbn/kan/blob/main/apps/web/src/views/settings/components/NewApiKeyModal.tsx",
+          "checked": "2026-12-27",
+          "note": "authClient.apiKey.create({ name, prefix: \"kan_\" })"
+        },
+        {
+          "kind": "docs",
+          "url": "https://github.com/better-auth/better-auth/blob/main/packages/api-key/src/index.ts",
+          "checked": "2026-12-27",
+          "note": "defaultKeyLength 64; generateRandomString(length, \"a-z\", \"A-Z\")"
+        }
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 68,
+            "prefix": "kan_"
+          }
+        ]
+      }
+    },
+    {
       "id": "linear.personal",
       "site": "linear",
       "displayName": "Linear personal API key",

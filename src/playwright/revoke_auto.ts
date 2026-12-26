@@ -477,6 +477,12 @@ export async function revokeAuto(
           await wait(300);
         }
         const open = lay.boxes.filter((b) => !b.checked);
+        // navmodel-engine (dev only, marker NAV_BOX_UP; S5 loop 6, Kan): the box's sentence sits in a sibling element, not in a
+        // label, aria or its own parent ("I acknowledge that this API key will be permanently revoked"). The box's label is then
+        // the text of its nearest ancestor (3 levels at most) that holds this one checkbox and no control, 200 characters at most.
+        if (open.length === 1 && !open[0].label && navFlag("BOX_UP")) {
+          open[0] = { ...open[0], label: await ev1(boxSentence, open[0].i) };
+        }
         if (open.length === 1 && isUnderstandBox(open[0].label)) {
           const box = loc(`[data-ks-lay-box="${open[0].i}"]`);
           await box.click({ timeout: 3000 }).catch(() =>
@@ -681,4 +687,18 @@ export async function revokeAuto(
     watch.off();
     page.off?.("dialog", onDialog);
   }
+}
+
+/** In page, self-contained (NAV_BOX_UP): the sentence beside a layer checkbox with no label of its own. */
+export function boxSentence(i: number): string {
+  let el = document.querySelector(`[data-ks-lay-box="${i}"]`) as HTMLElement | null;
+  for (let up = 0; el && up < 3; up++) {
+    el = el.parentElement;
+    if (!el) break;
+    if (el.querySelectorAll("input[type=checkbox], [role=checkbox]").length !== 1) return "";
+    if (el.querySelector("button, a[href], select, textarea, input:not([type=checkbox])")) return "";
+    const t = (el.innerText || "").replace(/\s+/g, " ").trim();
+    if (t) return t.length <= 200 ? t : "";
+  }
+  return "";
 }
