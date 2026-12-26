@@ -19,6 +19,7 @@
 import { maskKeyLike } from "../core/patterns.ts";
 import { nameOf } from "./name_of.ts";
 import { CAPTCHA_SEL, captchaOnPage } from "../core/captcha.ts";
+import { navFlag } from "./nav_flags.ts";
 
 export const SNAP_ROLES = [
   "button",
@@ -474,6 +475,24 @@ export function fromAria(tree: AriaNode[] | AriaNode, at: { host: string; path: 
     }
   };
   for (const n of Array.isArray(tree) ? tree : [tree]) walk(n, { in: "page", depth: 0 });
+  // navmodel-engine (dev only, marker NAV_FIELD_NAME; S5 loop 6, InstantDB): an email box inside an empty <label> with only a
+  // placeholder has no aria name, so the aria tree gave "" and no type. When the aria text fields and the DOM walk's text fields
+  // are the same count, a nameless aria field takes the DOM field's words (label, else placeholder) and type at the same place.
+  if (navFlag("FIELD_NAME")) {
+    const ariaFields = snap.nodes.filter((x) => x.role === "textbox" || x.role === "combobox");
+    const domFields = dom?.fields ?? [];
+    if (ariaFields.length && ariaFields.length === domFields.length) {
+      ariaFields.forEach((x, i) => {
+        if (x.name) return;
+        const f = domFields[i];
+        const nm = words(f.name);
+        if (!nm) return;
+        x.name = nm;
+        const t = fieldType(f.type ?? "", f.autocomplete ?? "", nm);
+        if (t) x.type = t;
+      });
+    }
+  }
   // a provider button the aria tree has no role for (an <a> with no href): a button by the DOM's look, so the page reads
   // as a sign-in page. No ref: it is never pressed from here (the sign-in routine presses provider buttons).
   for (const a of dom?.anchors ?? []) {
