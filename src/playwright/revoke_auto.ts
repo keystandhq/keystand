@@ -329,31 +329,63 @@ export async function revokeAuto(
       }
       return ctls;
     };
-    const first = pickRowControl(await readRow(row.n), opts);
-    seenNames = first.names;
-    if ("stop" in first) return stop("step-failed", first.stop);
+    // navmodel-engine (dev branch only, marker NAV_REPIN, off = the product): the list was drawn again between our looks (OpenStatus,
+    // S5 loop 2: a late client re-render), so the last look or the second read of our row's controls no longer matches. Nothing has
+    // been pressed yet: look again until the list holds still, decide again with the same rules (the same tool picked the row, the
+    // same clear-ness) and pin again from the start: first read, last look, second read. Once only; without the marker, the stop.
+    let first: ReturnType<typeof pickRowControl>;
+    let now: PageRow[] = [];
+    let pk: ReturnType<typeof pickRowControl> | null = null;
+    for (let attempt = 0;; attempt++) {
+      first = pickRowControl(await readRow(row.n), opts);
+      seenNames = first.names;
+      if ("stop" in first) return stop("step-failed", first.stop);
 
-    // a consent banner over the row is declined, never accepted, before anything is pressed
-    await declineBanners(page as unknown as LayerPage);
-    // the last look before the press: the same row, the same words, the same pick
-    const now = await collect();
-    const nowEv = await evidence(page, now);
-    const nd = decide(nowEv, known);
-    const nowRow = nd.action === "pick" ? now.find((r) => r.n === nd.pick.index) : undefined;
-    if (
-      !nowRow || nowRow.n !== row.n || rowStable(nowRow.text) !== rowStable(row.text) ||
-      (nd.action === "pick" && !nd.clear && !a.sure)
-    ) {
-      navDbg({ at: "last-look", nd: nd.action, clear: nd.action === "pick" ? nd.clear : null, nowRow: !!nowRow, sameN: nowRow ? nowRow.n === row.n : null, sameText: nowRow ? rowStable(nowRow.text) === rowStable(row.text) : null, lenA: row.text.length, lenB: nowRow ? nowRow.text.length : -1, rowsA: rows.length, rowsB: now.length, tools: nd.action === "pick" ? nd.pick.tools : null });
-      return stop("step-failed", "row-not-pinned");
+      // a consent banner over the row is declined, never accepted, before anything is pressed
+      await declineBanners(page as unknown as LayerPage);
+      // the last look before the press: the same row, the same words, the same pick
+      now = await collect();
+      const nowEv = await evidence(page, now);
+      const nd = decide(nowEv, known);
+      const nowRow = nd.action === "pick" ? now.find((r) => r.n === nd.pick.index) : undefined;
+      let broken = "";
+      if (
+        !nowRow || nowRow.n !== row.n || rowStable(nowRow.text) !== rowStable(row.text) ||
+        (nd.action === "pick" && !nd.clear && !a.sure)
+      ) {
+        navDbg({ at: "last-look", attempt, nd: nd.action, clear: nd.action === "pick" ? nd.clear : null, nowRow: !!nowRow, sameN: nowRow ? nowRow.n === row.n : null, sameText: nowRow ? rowStable(nowRow.text) === rowStable(row.text) : null, lenA: row.text.length, lenB: nowRow ? nowRow.text.length : -1, rowsA: rows.length, rowsB: now.length, tools: nd.action === "pick" ? nd.pick.tools : null });
+        broken = "last-look";
+      } else {
+        row = nowRow;
+        pk = pickRowControl(await readRow(row.n), opts);
+        seenNames = pk.names;
+        if ("stop" in pk || "stop" in first || pk.tier !== first.tier || pk.pick !== first.pick) {
+          navDbg({ at: "second-pick", attempt, stop: "stop" in pk ? pk.stop : null, tierA: "tier" in first ? first.tier : null, tierB: "tier" in pk ? pk.tier : null, pickA: "pick" in first ? first.pick : null, pickB: "pick" in pk ? pk.pick : null });
+          broken = "second-pick";
+        }
+      }
+      if (!broken) break;
+      if (attempt >= 1 || presses !== 0 || !navFlag("REPIN")) return stop("step-failed", "row-not-pinned");
+      let stillRows: PageRow[] = [];
+      for (let i = 0, last = ""; i < 27; i++) {
+        stillRows = await collect();
+        const sig = stillRows.map((r) => r.text).join("|");
+        if (!stillRows.some(blank) && stillRows.length > 0 && sig === last) break;
+        last = sig;
+        await wait(500);
+      }
+      const rd = decide(await evidence(page, stillRows), known);
+      const again = rd.action === "pick" ? stillRows.find((r) => r.n === rd.pick.index) : undefined;
+      if (!again || rd.action !== "pick" || rd.pick.by !== chosen.by || rd.clear !== d.clear) {
+        navDbg({ at: "repin-refused", rd: rd.action });
+        return stop("step-failed", "row-not-pinned");
+      }
+      navDbg({ at: "repin", after: broken });
+      rows = stillRows;
+      row = again;
     }
-    row = nowRow;
-    const pick = pickRowControl(await readRow(row.n), opts);
-    seenNames = pick.names;
-    if ("stop" in pick || pick.tier !== first.tier || pick.pick !== first.pick) {
-      navDbg({ at: "second-pick", stop: "stop" in pick ? pick.stop : null, tierA: "tier" in first ? first.tier : null, tierB: "tier" in pick ? pick.tier : null, pickA: "pick" in first ? first.pick : null, pickB: "pick" in pick ? pick.pick : null });
-      return stop("step-failed", "row-not-pinned");
-    }
+    if (!pk || "stop" in pk || "stop" in first) return stop("step-failed", "row-not-pinned");
+    const pick = pk;
 
     const rowsBefore = rows.length;
     // what else is on OUR list (not a menu's items): to know the list again when it is loaded for the proof
