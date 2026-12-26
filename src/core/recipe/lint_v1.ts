@@ -1,6 +1,7 @@
 // Recipe lint, format v1: a line-for-line port of lint_recipe()/lint_files() in keystand-py (the Python build). Same
 // rules, same order, same messages (tests/deno/diff_test.ts compares them with the Python output).
 // The head/tail parts are shared with lint_v2. Pure: bundled into the extension too.
+import { navFlag } from "../../playwright/nav_flags.ts";
 import {
   COOKIE_NAME_RE,
   DATE_PLUS_RE_G,
@@ -837,6 +838,12 @@ const SKIP_ONLY_RE = /^\s*(?:skip|later|not now|maybe later|dismiss|close|no,? t
 const SKIP_AREA_RE_G = /invites?|members?|billing|payment|webhooks?/giu;
 export const skipOnly = (t: string) => SKIP_ONLY_RE.test(pyI(foldConfusables(t)));
 
+// navmodel-engine (dev branch only, off unless the marker file NAV_SETTINGS_HUB exists): a label that is EXACTLY a combined settings
+// hub ("Settings & Members", Typebot's only way to its account settings, which open on "My account") is no risky area by itself.
+// Anything more (an invite, a member's row, billing) still refuses.
+const SETTINGS_HUB_RE = /^\s*settings\s*(?:&|and)\s*members\s*$/iu;
+const settingsHubOk = (folded: string) => SETTINGS_HUB_RE.test(folded) && navFlag("SETTINGS_HUB");
+
 export function wordRules(
   c: Ctx,
   words: [string, string][],
@@ -849,6 +856,7 @@ export function wordRules(
     if (DESTRUCTIVE_RE.test(isSelector(where) ? folded.replace(CSS_STATE_RE_G, " ") : folded)) {
       c.E.push(`${where}: destructive wording ('${t}') outside revoke`);
     } else if (
+      !(!isSelector(where) && settingsHubOk(folded)) &&
       RISKY_UI_RE.test(skipOk && !isSelector(where) && skipOnly(t) ? folded.replace(SKIP_AREA_RE_G, " ") : folded)
     ) {
       c.E.push(

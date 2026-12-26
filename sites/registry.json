@@ -222,6 +222,18 @@
         "navmodel S5 loop 3 reach trace (dev branch navmodel-engine only)"
       ]
     },
+    "typebot": {
+      "domains": [
+        "typebot.com",
+        "typebot.io"
+      ],
+      "reviewed": "2026-12-27",
+      "evidence": [
+        "https://docs.typebot.com/api-reference/authentication",
+        "https://github.com/baptisteArno/typebot.io (ApiTokensList.tsx, CreateApiTokenDialog.tsx, i18n/en.json)",
+        "navmodel S5 loop 6 reach trace (dev branch navmodel-engine only)"
+      ]
+    },
     "openstatus": {
       "domains": [
         "openstatus.dev"

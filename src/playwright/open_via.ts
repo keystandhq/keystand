@@ -11,6 +11,34 @@ export interface OpenViaPage {
   getByText(text: string, o: { exact: boolean }): {
     first(): { isVisible(): Promise<boolean>; click(o?: { timeout?: number }): Promise<unknown> };
   };
+  /** navmodel-engine (dev only, marker NAV_OPENVIA): the role fallback below; absent in the product's fakes = no fallback */
+  getByRole?(role: string, o: { name: string }): OpenViaRoleLoc;
+}
+interface OpenViaRoleLoc {
+  count(): Promise<number>;
+  first(): { isVisible(): Promise<boolean>; click(o?: { timeout?: number }): Promise<unknown>; evaluate?<T>(fn: (el: Element) => T): Promise<T> };
+}
+
+/** navmodel-engine (dev only, marker NAV_OPENVIA; Typebot: its "Settings & Members" button holds an icon whose <svg><title> adds a word, so
+ * the exact text match never draws). The ONE button, link or tab whose name holds the words AND whose own text without its icons'
+ * text is exactly the words; two or more candidates, or none: null (no guess). */
+export async function openViaByRole(page: OpenViaPage, text: string): Promise<ReturnType<OpenViaRoleLoc["first"]> | null> {
+  if (!page.getByRole) return null;
+  const hits: Array<ReturnType<OpenViaRoleLoc["first"]>> = [];
+  for (const role of ["button", "link", "tab"]) {
+    const loc = page.getByRole(role, { name: text });
+    const n = await loc.count().catch(() => 0);
+    if (n > 1) return null;
+    if (n === 1) hits.push(loc.first());
+  }
+  if (hits.length !== 1 || !await hits[0].isVisible().catch(() => false)) return null;
+  if (!hits[0].evaluate) return null;
+  const own = await hits[0].evaluate((el) => {
+    const c = el.cloneNode(true) as Element;
+    c.querySelectorAll("svg, img, [aria-hidden=true]").forEach((x) => x.remove());
+    return (c.textContent ?? "").replace(/\s+/g, " ").trim();
+  }).catch(() => "");
+  return own === text.replace(/\s+/g, " ").trim() ? hits[0] : null;
 }
 
 export interface OpenViaOpts {
@@ -24,6 +52,8 @@ export interface OpenViaOpts {
   beforeFirst?: () => Promise<void>;
   /** ms to let a page settle after a press */
   settle: number;
+  /** navmodel-engine (dev only): try openViaByRole when the exact text match does not draw */
+  roleFallback?: boolean;
 }
 
 export type OpenViaResult =
@@ -39,8 +69,13 @@ export async function pressOpenVia(page: OpenViaPage, v: unknown, o: OpenViaOpts
     const secs = i === 0 ? o.firstWait : (o.laterWait ?? 10);
     for (let t = 0; t < secs && !await link.isVisible().catch(() => false); t++) await o.wait(1000);
     if (i === 0 && o.beforeFirst) await o.beforeFirst();
-    if (!await link.isVisible().catch(() => false)) continue;
-    await link.click({ timeout: 8000 }).catch(() => {});
+    let target: { click(o?: { timeout?: number }): Promise<unknown> } = link;
+    if (!await link.isVisible().catch(() => false)) {
+      const alt = o.roleFallback ? await openViaByRole(page, steps[i]) : null;
+      if (!alt) continue;
+      target = alt;
+    }
+    await target.click({ timeout: 8000 }).catch(() => {});
     pressed++;
     await o.wait(o.settle);
     if (!o.onDomain(page.url())) return { ok: false, why: "off-domain", pressed };
