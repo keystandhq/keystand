@@ -124,6 +124,7 @@ export const CHECK_HOSTS: readonly string[] = [
   "api.cartesia.ai",
   "healthchecks.io", // navmodel-engine (dev only): S5 Healthchecks check host, from its API docs
   "api.openstatus.dev", // navmodel-engine (dev only): S5 loop 2 OpenStatus check host, from its OpenAPI document
+  "cap.so", // navmodel-engine (dev only): S5 loop 3 Cap check host (/api/v1/auth/status), from its CLI source
   "api.novita.ai",
   "agents.lumalabs.ai",
   "uptime.betterstack.com",

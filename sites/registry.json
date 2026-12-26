@@ -211,6 +211,17 @@
         "recipes/groq.json (maintainer-verified: docs-only)"
       ]
     },
+    "cap": {
+      "domains": [
+        "cap.so"
+      ],
+      "reviewed": "2026-12-27",
+      "evidence": [
+        "https://cap.so/docs/agents/setup",
+        "https://github.com/CapSoftware/Cap (apps/cli/src/credentials.rs, CliApiKeys.tsx)",
+        "navmodel S5 loop 3 reach trace (dev branch navmodel-engine only)"
+      ]
+    },
     "openstatus": {
       "domains": [
         "openstatus.dev"
