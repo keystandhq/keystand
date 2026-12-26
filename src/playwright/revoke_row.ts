@@ -77,6 +77,8 @@ export interface RevokeArgs {
   site?: string;
   /** a person (or --sure, or a setting) said yes to a low-probability row: the one "are you sure" (docs/revoke-simple.md) */
   sure?: boolean;
+  /** navmodel-engine (dev only): the one-slot row words, set by the helper only after the stored key answered 2xx (rowfind Known.slot) */
+  slot?: string | null;
   /** where the new row was in the list at the mint (the diff-at-creation record), when the ledger kept it */
   position?: { index: number; count: number } | null;
   /** the recipe's delete method. Absent: the recipe's named controls (runRevoke, below). "auto": the engine reads our row
@@ -212,6 +214,7 @@ function ledgerPin(engine: string, a: RevokeArgs, seen: Seen, tracer?: ListTrace
     name: a.name || a.rowText || null,
     display: a.display ?? a.expectDisplay ?? null,
     position: a.position ?? null,
+    slot: typeof a.slot === "string" && a.slot ? a.slot : null,
   };
   const noRow = (present: boolean): Found => ({ row: null, how: ["finder", present ? "ambiguous" : "none"], present });
   return {
@@ -317,6 +320,7 @@ export async function revokeRow(
       { site: a.site ?? "", domains: a.domains, keysPage: url, revoke },
       {
         label: a.name ?? a.rowText ?? "",
+        slot: typeof a.slot === "string" && a.slot ? a.slot : null,
         key: "",
         pin: ledgerPin(engine, a, seen, tracer),
         proofIds: { siteId: a.siteKeyId ?? null, label: a.name ?? a.rowText ?? null },

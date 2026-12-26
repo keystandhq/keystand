@@ -1281,6 +1281,17 @@ async function revokeOnSiteRun(
   const pwBrowser = await browserIsPlaywright(h.o.home, cwd && isAbsolute(cwd) ? cwd : null);
   const [rargs, need, prob] = revokeJobArgs(e, recipe ?? {}, secret ? secret.revealStr() : null, true);
   if (rargs && sure) rargs.sure = true;
+  // navmodel-engine (dev branch only, off by default): a one-slot site (recipe revoke.slot: the row words of the site's one
+  // key of that kind; no name or usable mask is shown) lets the finder's `slot` tool point at that row ONLY when the stored
+  // key answers its baked check 2xx right now: one key per slot, and ours is live, so the slot holds ours. The recipe alone
+  // never sets it (anything the recipe put under revoke.slot is dropped first). Never on without KEYSTAND_NAV_SLOT=1.
+  if (rargs) delete rargs.slot;
+  if (
+    rargs && pwBrowser && Deno.env.get("KEYSTAND_NAV_SLOT") === "1" && typeof recipe?.revoke?.slot === "string" &&
+    /^[A-Za-z][A-Za-z ()-]{1,38}$/.test(recipe.revoke.slot) && secret && recipe.check && checkHostBaked(recipe.check.url)
+  ) {
+    if ((await checkKey(recipe, secret.revealStr(), h.o.fetchFn, false)) === true) rargs.slot = recipe.revoke.slot;
+  }
   if (prob) {
     return [200, {
       ...result("error", { entry: e, site: e.site, error: prob }),

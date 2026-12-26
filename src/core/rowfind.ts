@@ -19,14 +19,19 @@ export interface Known {
   display?: string | null;
   /** where the new row was in the list at the mint: its index and the row count then */
   position?: { index: number; count: number } | null;
+  /** navmodel-engine (dev branch only, off unless the helper runs with KEYSTAND_NAV_SLOT=1): a one-slot site's row words
+   * (recipe revoke.slot, e.g. Healthchecks' "API key": the site holds one key of that kind and shows no name or usable
+   * mask). The helper sets it ONLY after the stored key answered its check 2xx just now, which proves the slot holds our
+   * key; the recipe alone never sets it. */
+  slot?: string | null;
 }
 
-export type Tool = "id" | "name-whole" | "name-cut" | "name-rand" | "name" | "mask" | "new-row" | "only-row";
+export type Tool = "id" | "name-whole" | "name-cut" | "name-rand" | "name" | "mask" | "slot" | "new-row" | "only-row";
 /** The order the tools are tried in. `id` (the site's own key id, from the create response or a row's own attributes) and
  * `name-rand` (the unique random part of our generated name, when the site cut the rest) point at exactly one row or
  * none: two rows are a tie, never a pick by score (decided 2026-12-18). */
-export const ORDER: Tool[] = ["id", "name-whole", "name-cut", "name-rand", "name", "mask", "new-row", "only-row"];
-const UNIQUE: Tool[] = ["id", "name-rand"];
+export const ORDER: Tool[] = ["id", "name-whole", "name-cut", "name-rand", "name", "mask", "slot", "new-row", "only-row"];
+const UNIQUE: Tool[] = ["id", "name-rand", "slot"];
 const WEIGHT: Record<Tool, number> = {
   id: 1,
   "name-whole": 0.6,
@@ -34,6 +39,7 @@ const WEIGHT: Record<Tool, number> = {
   "name-rand": 0.5,
   name: 0.3,
   mask: 0.4,
+  slot: 0.4,
   "new-row": 0.2,
   "only-row": 0.15,
 };
@@ -44,7 +50,7 @@ const WEIGHT: Record<Tool, number> = {
  * (ours inside a longer name), the mask and the position tools are below the bar: the low-probability question. */
 export const CLEAR: Tool[] = ["id", "name-whole", "name-cut", "name-rand"];
 /** What says a row is still ours after a delete (a lookalike with a longer name is not). */
-export const STILL_OURS: Tool[] = ["id", "name-whole", "name-cut", "name-rand", "mask"];
+export const STILL_OURS: Tool[] = ["id", "name-whole", "name-cut", "name-rand", "mask", "slot"];
 
 export interface Pick {
   index: number;
@@ -129,6 +135,7 @@ export function toolsFor(rows: RowEvidence[], k: Known): Map<number, Tool[]> {
   const name = norm(k.name ?? "");
   const id = String(k.siteKeyId ?? "").trim();
   const rand = k.name ? randPart(k.name) : null;
+  const slot = norm(k.slot ?? "");
   for (const r of rows) {
     const t: Tool[] = [];
     // the id as a whole word: in text, a link, a data attribute, an aria-label or the row's own id. A longer id around it is
@@ -147,6 +154,11 @@ export function toolsFor(rows: RowEvidence[], k: Known): Map<number, Tool[]> {
       if (any) t.push("name");
     }
     if (k.display && maskFits(r, k.display)) t.push("mask");
+    // the slot row: one piece that IS the slot's words (not "API key (read-only)"), and the row still shows a key (a masked
+    // display or a run of mask characters); after the delete the row says "not set" and is no longer ours
+    if (slot && r.pieces.some((p) => norm(p) === slot) && (!!r.display || r.pieces.some((p) => /[*•●·]{3,}/u.test(p)))) {
+      t.push("slot");
+    }
     if (k.position && k.position.count === rows.length && k.position.index === r.index) t.push("new-row");
     if (rows.length === 1) t.push("only-row");
     out.set(r.index, ORDER.filter((x) => t.includes(x)));
@@ -158,7 +170,7 @@ const scoreOf = (tools: Tool[]) => Math.min(1, Math.round(tools.reduce((s, t) =>
 
 /** The tools that say a row carries OUR identity: the site's id, our name (whole, cut, partial or its random part) or our
  * mask. The position tools (`new-row`, `only-row`) say nothing about whose key a row is. */
-export const IDENTITY: Tool[] = ["id", "name-whole", "name-cut", "name-rand", "name", "mask"];
+export const IDENTITY: Tool[] = ["id", "name-whole", "name-cut", "name-rand", "name", "mask", "slot"];
 
 /** Does the ledger know anything a row could be matched by (a name, a site id the id tool can use, a mask)? */
 export function hasEvidence(k: Known): boolean {

@@ -211,6 +211,16 @@
         "recipes/groq.json (maintainer-verified: docs-only)"
       ]
     },
+    "healthchecks": {
+      "domains": [
+        "healthchecks.io"
+      ],
+      "reviewed": "2026-12-26",
+      "evidence": [
+        "https://healthchecks.io/docs/api/",
+        "navmodel S4 C1 reach trace (dev branch navmodel-engine only)"
+      ]
+    },
     "huggingface": {
       "domains": [
         "huggingface.co"

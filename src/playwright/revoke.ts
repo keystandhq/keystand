@@ -129,6 +129,9 @@ export interface RevokeResult {
 
 export interface RevokeOpts {
   label: string;
+  /** navmodel-engine (dev only): the one-slot row words the helper proved live (rowfind Known.slot); a plain modal our
+   * press opened may be adopted by naming them, as it may by naming our label */
+  slot?: string | null;
   /** compared with the page's masked display, never printed */
   key: string;
   prefix?: string;
@@ -970,6 +973,7 @@ async function runRevokeInner(
       // 3. the confirm dialog: it must not be about another key. Then type the name if asked, and press its button
       if (!rv.inlineConfirm && !rv.overlayConfirm && (rv.confirmType || rv.confirmButton || rv.expire)) {
         if (o.label) await adoptPlainModal(page, o.label);
+        if (o.slot) await adoptPlainModal(page, o.slot);
         const wrong = await dialogNamesAnother(page, row.n);
         if (wrong) {
           return {

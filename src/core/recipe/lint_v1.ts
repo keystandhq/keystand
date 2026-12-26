@@ -385,6 +385,8 @@ export const REVOKE_KEYS = new Set([
   "words",
   "verify",
   "recorded",
+  // navmodel-engine (dev branch only): a one-slot site's row words; the finder uses them only after a live check (rowfind Known.slot)
+  "slot",
 ]);
 /** The revoke fields that name a control or a confirm shape: the recipe's own method. None goes with `method: "auto"`. */
 export const REVOKE_NAMED_KEYS = [
@@ -1411,6 +1413,11 @@ export function lintTail(c: Ctx): void {
               }
             }
           }
+        }
+        if (rv.slot !== undefined && rv.slot !== null) {
+          if (typeof rv.slot !== "string" || !/^[A-Za-z][A-Za-z ()-]{1,38}$/.test(rv.slot)) {
+            E.push("revoke.slot: the row's fixed words (letters, spaces, brackets; at most 39)");
+          } else if (rv.method === "auto" || !rv.rowButton) E.push("revoke.slot: only with a named rowButton");
         }
         if (rv.confirmPageText !== undefined && rv.confirmPageText !== null) {
           const prob = regexProblem(rv.confirmPageText);

@@ -122,6 +122,7 @@ export const CHECK_HOSTS: readonly string[] = [
   "api.bfl.ai",
   "asr.api.speechmatics.com",
   "api.cartesia.ai",
+  "healthchecks.io", // navmodel-engine (dev only): S5 Healthchecks check host, from its API docs
   "api.novita.ai",
   "agents.lumalabs.ai",
   "uptime.betterstack.com",
