@@ -294,7 +294,10 @@ export async function getKey(o: GetOpts): Promise<GetResult> {
             : {}),
         }
         : undefined;
-    const emailRoute = Array.isArray(recipe.signIn?.sso) && recipe.signIn!.sso!.length === 0;
+    // the email route is the sign-in when the recipe lists no provider: `sso: []`, or (what recipe lint allows) a recipe
+    // whose signIn names only the emailed code / link sender (Healthchecks.io, 2026-12-27), as the extension's own run
+    // already allows it; a provider button on the page is still tried first (signInPage's order)
+    const emailRoute = Array.isArray(recipe.signIn?.sso) ? recipe.signIn!.sso!.length === 0 : !!mailFrom.trim();
     const run = () =>
       runPlan(s.page, plan, {
         label,

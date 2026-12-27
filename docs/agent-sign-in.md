@@ -28,6 +28,15 @@ did nothing after the usual waits. The sign-up page is reached by the site's own
 password is typed, and every stop line (CAPTCHA, phone, payment, passkey, broad consent) still stops. With `sign_up`
 off, none of this happens.
 
+A site whose "Sign Up" opens its own sign-up dialog on the login page (Healthchecks.io, 2026-12-27: the nav link is
+`href="#"` with `data-target="#signup-modal"`; the login page also has a password form) counts as that sign-up page: the
+control must name the dialog, the dialog must be on the page, hidden, with exactly one email box and no password field.
+Once our press has opened it, only the dialog is read: its email box gets the profile's email, its one send-a-link or
+send-a-code button is pressed once, and its "Please check your email!" beside "a magic log in link" is the link sent (the
+recipe's `signIn.emailCode` sender, `magic_links` on). The password form behind it is never typed into. In the Playwright
+runner a recipe whose `signIn` names only the `emailCode` sender (no `sso`) takes the email route, as the extension
+already did.
+
 What the run did about the account is kept, in fixed words: in the get's result, the printed summary and the key's
 history (`account`). `signed up (new account)` needs evidence: a consent screen, the site saying there was no account,
 or a new account's terms or welcome questions. `signed in (existing account)` is a provider press that came straight
@@ -37,7 +46,10 @@ back. `already signed in` is a session that was there. A sign-up page's provider
 ## Allowed during sign-up
 
 - "Sign up with Google / GitHub" and the provider's consent for **basic identity only** (name, email, profile).
-- Accepting the site's terms of service. Each acceptance is recorded in the key's history
+- Accepting the site's terms of service. Also inside a first-time chat a web component draws (Typebot's `/onboarding`,
+  2026-12-27): the one enabled "I agree" in an open shadow root that names the terms or the privacy policy, only when the
+  page's Skip is greyed and nothing else moves the page on, the chat asks nothing to type and shows no password field;
+  pressed once, then the Skip it wakes up. No chat answer is typed and closed shadow roots are never read. Each acceptance is recorded in the key's history
   (`terms accepted: <site>
   <date>`, with the terms URL, never page text), so the human can see what was agreed.
 - Creating the account itself with the profile's email and an emailed verification code (`gmailCode`).

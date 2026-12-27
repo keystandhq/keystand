@@ -75,7 +75,7 @@ class Element extends Node_ {
     }
     return true;
   }
-  attachShadow() { const r = new Element("#shadow-root"); r._host = this; this.shadowRoot = r; return r; }
+  attachShadow() { const r = new Element("#shadow-root"); r._host = this; r.host = this; this.shadowRoot = r; return r; }
   get innerText() {
     if (!this.isVisible) return "";
     const block = /^(DIV|P|LI|TR|H\d|DIALOG|SECTION|UL|OL|TABLE|TBODY)$/;

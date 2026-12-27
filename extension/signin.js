@@ -1407,6 +1407,30 @@ function signInPage(arg) {
     if (!(pol.sign_in && pol.sign_up)) return stop("sso", "policy");
     if (tried.signupLink) return stop("sso", "sso-no-effect");
     if (signupPage) return { route: "signup-link", outcome: "clicked", fallback: true };
+    // A "Sign Up" that opens the site's own sign-up dialog on this page (Healthchecks.io, 2026-12-27: the nav link is
+    // href="#" with data-target="#signup-modal"; the dialog asks only an email and sends a sign-in link). Only when the
+    // control names its dialog (data-target, data-bs-target, aria-controls or href="#id"), that dialog is on this page,
+    // hidden, and holds exactly one email box and no password field; every such control opens the same one dialog.
+    // Nothing is typed here: the next look sees the open dialog (signupLayer below).
+    {
+      const SU = /^(sign ?up( (for )?free| now)?|create (an? |your )?(free )?(new )?account|register( now)?)$/i;
+      const opens = vis("a, button, [role=button]").filter((x) => !disabled(x) && SU.test(label(x).trim())).map((x) => {
+        const href = x.getAttribute("href") || "";
+        const ref = x.getAttribute("data-target") || x.getAttribute("data-bs-target") || x.getAttribute("aria-controls")
+          || (/^#[A-Za-z][\w-]*$/.test(href) ? href : "");
+        const id = String(ref).replace(/^#/, "");
+        if (!/^[A-Za-z][\w-]*$/.test(id)) return null;
+        const t = document.getElementById(id);
+        if (!t || visible(t) || t.contains(x)) return null;
+        const boxes = [...t.querySelectorAll('input[type=email], input[name=email], input[autocomplete~=email]')];
+        if (boxes.length !== 1 || t.querySelector('input[type="password"]')) return null;
+        return { x, t };
+      }).filter(Boolean);
+      if (opens.length && new Set(opens.map((o) => o.t)).size === 1) {
+        click((opens.find((o) => !chrome_(o.x)) || opens[0]).x);
+        return { route: "signup-link", outcome: "clicked", fallback: true, dialog: true };
+      }
+    }
     // the whole question can be the link (LLM Gateway, 2026-12-20: "Don't have an account? Sign up" is one <a>)
     const words = /^((don['\u2019]t|do not) have an account\?? ?)?(sign ?up( (for )?free| now)?|create (an? |your )?(free )?(new )?account|register( now)?|get started( (for )?free)?|start (for )?free)$|^(don['\u2019]t|do not) have an account\??$/i;
     const to = (x) => {
@@ -1827,6 +1851,48 @@ function signInPage(arg) {
         && /^(continue|next|get started|done|finish|save|submit|let's go|start)$/i.test(label(b)));
       if (waiting.length === 1 && !next.length) return { route: "onboarding", outcome: "filled", filled };
     }
+    // A first-time chat drawn by a web component (Typebot's /onboarding, 2026-12-27: an embedded chat in an OPEN shadow
+    // root whose first bubble is the terms with one "I agree" button; the page's Skip stays greyed until the terms are
+    // accepted). Accepting the terms is allowed for a sign-up (sign_up + accept_terms, recorded like any terms press):
+    // only when nothing else moves the page on (no enabled Skip or Continue), the one greyed control is Skip, every open
+    // shadow root together shows exactly one enabled accept-the-terms button, the root that holds it names the terms or
+    // the privacy policy, and that root asks nothing to type (no empty text box) and holds no password field. Nothing is
+    // typed, no box is ticked, no other chat answer is given; the accept is pressed once (the press marks its root), and
+    // the next look presses the Skip it wakes up. Closed shadow roots are never read.
+    if (!go && !filled && !next.length && !skip.length) {
+      const greyedSkip = vis("button, [role=button], a[href]").filter((b) => disabled(b) && /^(skip|skip for now|skip this step)( icon)?$/i.test(label(b)));
+      const ACCEPT = /^(i agree|i accept|agree|accept|yes,? i agree|i agree to (the |all )?(terms( of (service|use))?|terms (and|&) conditions)( (and|&) (the )?privacy( policy)?)?|accept (the )?(terms( of (service|use))?|terms (and|&) conditions)( (and|&) (the )?privacy( policy)?)?)[ .!]*$/i;
+      const roots = [];
+      for (const host of deepAll("*")) if (host.shadowRoot) roots.push(host.shadowRoot);
+      if (greyedSkip.length === 1 && roots.length) {
+        const hits = [];
+        for (const r of roots) {
+          for (const b of r.querySelectorAll("button, [role=button]")) if (visible(b) && !disabled(b) && ACCEPT.test(label(b))) hits.push({ b, r });
+        }
+        if (hits.length === 1) {
+          const { b, r } = hits[0];
+          const host = r.host;
+          const rootText = lower([...r.querySelectorAll("*")].filter((x) => !x.children.length).map((x) => x.textContent || "").join(" "));
+          const namesTerms = /\b(terms( of (service|use))?|terms (and|&) conditions|privacy (policy|notice|statement))\b/.test(rootText);
+          const asks = [...r.querySelectorAll("input, textarea")].some((el) => visible(el) && !["hidden", "button", "submit", "checkbox", "radio"].includes(String(el.type || "").toLowerCase()) && !norm(el.value));
+          if (namesTerms && !asks && !r.querySelector('input[type="password"]')) {
+            if (!(pol.sign_up && pol.accept_terms)) return stop("terms", "policy");
+            if (host && host.getAttribute("data-ks-chat-agreed") === "1") return stop("onboarding", "no-submit");
+            let termsUrl = null;
+            const l = [...r.querySelectorAll("a[href]")].find((x) => /\bterms\b/i.test(x.textContent || "")) || [...r.querySelectorAll("a[href]")].find((x) => /\bprivacy\b/i.test(x.textContent || ""));
+            if (l) { try { termsUrl = new URL(l.getAttribute("href"), url).href; } catch (_) {} }
+            if (host) host.setAttribute("data-ks-chat-agreed", "1");
+            click(b);
+            return { route: "terms", outcome: "clicked", termsUrl, chat: true };
+          }
+        }
+        // the chat draws its bubbles one by one: a few more looks (nothing pressed) before the greyed Skip is a stop
+        if (!hits.length && typeof window !== "undefined") {
+          window.__ksChatWait = (window.__ksChatWait || 0) + 1;
+          if (window.__ksChatWait <= 6) return { route: "onboarding", outcome: "waiting" };
+        }
+      }
+    }
     if (!go) return stop("onboarding", "no-submit");
     // "By continuing, you agree to our Terms": pressing Continue accepts them, so accept_terms too, and it is recorded
     const agrees = go !== skip[0] && /\bby (continuing|clicking|signing up|proceeding)\b[^.]{0,80}\bagree\b[^.]{0,80}\bterms\b/.test(lower(document.body.innerText || "")); // footer included
@@ -2088,7 +2154,26 @@ function signInPage(arg) {
   }
   // (c2) the site says it emailed a sign-in link: only with magic_links and the recipe's sender. Background reads it.
   const LINK_SENT = /\b(we('ve| have)? (just )?(sent|emailed) (you )?(an? )?(magic |sign[- ]?in |login |log[- ]?in |verification |confirmation |secure )?link|check your (email|inbox)\b[^.]{0,80}\blink|(magic|sign[- ]?in|login|log[- ]?in) link (has been |was )?(sent|emailed))\b/;
-  if (allow("email") && !pw.length && LINK_SENT.test(bodyText)) {
+  // The sign-up dialog this run's own sign-up press opened (the fallback's dialog opener above: Healthchecks.io), drawn
+  // over a login page that also has a password form. Only the dialog counts then: the password form behind it is not
+  // on it and is never touched. Only when the dialog holds one email box, no password field, and never says "password"
+  // (a lost-password dialog is not this). Its email box gets the profile's email and its one send-a-link/code button one
+  // press; its "Please check your email!" beside "We will email you a magic log in link" is the link sent.
+  const signupLayer = (() => {
+    if (a.where !== "site" || !tried.signupLink || !a.signup) return null;
+    const LAYER = "dialog[open], [role=dialog], [role=alertdialog], [aria-modal=true], .modal";
+    const ls = vis(LAYER).filter((el) => !el.parentElement?.closest(LAYER) && (typeof getComputedStyle !== "function" || getComputedStyle(el).visibility !== "hidden"));
+    if (ls.length !== 1) return null;
+    const L = ls[0];
+    const boxes = vis('input[type=email], input[name=email], input[autocomplete~=email]', L);
+    if (boxes.length !== 1 || L.querySelector('input[type="password"]') || /\bpassword\b/.test(lower(L.innerText))) return null;
+    return L;
+  })();
+  const pwHere = signupLayer ? [] : pw;
+  const layerText = signupLayer ? lower(signupLayer.innerText) : "";
+  const layerSent = !!signupLayer && tried.email === true && /\b(please )?check your (email|inbox)\b/.test(layerText)
+    && /\b(magic|sign[- ]?in|log[- ]?in|login) link\b/.test(layerText);
+  if (allow("email") && !pwHere.length && (LINK_SENT.test(bodyText) || layerSent)) {
     if (!pol.magic_links) return stop("magic-link", "policy");
     if (!a.emailCode) return stop("magic-link", "email-code-unconfigured");
     if (tried.link) return stop("magic-link", "link-rejected");
@@ -2096,14 +2181,16 @@ function signInPage(arg) {
   }
   // The profile's email, to get a code or a sign-in link sent (when the recipe names the sender, or for a code with
   // email_codes on: background.js then finds the sender itself; never with a password field)
-  if (allow("email") && !pw.length && (a.emailCode || (a.discover && pol.email_codes)) && !tried.email) {
-    const em = vis('input[type=email], input[name=email], input[autocomplete~=email], input[autocomplete~=username]').filter((el) => !el.closest("[role=search]"));
+  if (allow("email") && !pwHere.length && (a.emailCode || (a.discover && pol.email_codes)) && !tried.email) {
+    const em = vis('input[type=email], input[name=email], input[autocomplete~=email], input[autocomplete~=username]', signupLayer || undefined).filter((el) => !el.closest("[role=search]"));
     if (em.length === 1) {
       if (!pol.email_codes && !pol.magic_links) return stop("email-code", "policy");
-      if (signupPage && !pol.sign_up) return stop("email-code", "policy");
+      if ((signupPage || signupLayer) && !pol.sign_up) return stop("email-code", "policy");
       if (!a.profile) return stop("email-code", "no-profile");
-      const form = em[0].closest("form") || document.body;
-      const sub = vis("button, input[type=submit], [role=button]", form).filter((b) => !disabled(b) && EMAIL_SUBMIT.test(label(b)));
+      // (in the sign-up dialog, a box with no form of its own: the dialog is its form, and only a send-a-link/code button)
+      const form = em[0].closest("form") || signupLayer || document.body;
+      const sub = vis("button, input[type=submit], [role=button]", form).filter((b) => !disabled(b) && EMAIL_SUBMIT.test(label(b))
+        && (!signupLayer || /\b(link|code)\b/i.test(label(b))));
       if (sub.length !== 1 && emailGate && emailGate.email === em[0]) {
         // Its send button waits for the terms box (Kimi): tick it first (sign_up + accept_terms, recorded in the key's
         // history); the email goes in and the button is pressed on the next look. Any other required box in that
@@ -2128,7 +2215,8 @@ function signInPage(arg) {
       }
       setValue(em[0], String(a.profile));
       click(sub[0]);
-      return { route: "email-code", outcome: "clicked" };
+      // (the dialog's box keeps the email and its button stays: the caller marks the email sent, so it is pressed once)
+      return { route: "email-code", outcome: "clicked", ...(signupLayer ? { layer: true } : {}) };
     }
   }
   // A password field nobody filled, or a sign-up form asking for a new password: the human's -

@@ -890,6 +890,8 @@ export async function signInSSO(
     if (r.outcome === "stopped") return { ok: false, route: r.route, reason: r.reason ?? "stopped", steps };
     // the send button (a code or a link): mail before this press is not ours
     if ((r.route === "email-code" || r.route === "magic-link") && r.outcome === "clicked") sentAt = before;
+    // the sign-up dialog's send button (signInPage signupLayer) stays on the page with the email in its box: pressed once
+    if (r.route === "email-code" && r.outcome === "clicked" && r.layer === true) tried.email = true;
     if (r.route === "email-code" && r.outcome === "filled") tried.code = true;
     if (r.outcome === "need-code" || r.outcome === "need-link") {
       const link = r.outcome === "need-link";
