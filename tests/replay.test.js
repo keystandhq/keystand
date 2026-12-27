@@ -173,6 +173,8 @@ const MOCK_GAPS = {
     "the mint's and step 2's selectors hold Playwright's :has-text inside a dialog, and the key is revealed by a row-scoped 'copy full key' control the mock lacks",
   cap:
     "the mint's textRe is a grammar ((create|generate)( a| new| api| ...)*( key| token)?), which the mock's textFor turns into words no button carries, so the replay falls back to step 0's opener; the published recipe was run on cap.so (re-validated 2026-12-27 on 1.1.4: minted once, check valid, revoked proof check)",
+  openstatus:
+    "the same textRe grammar as cap's mint ((create|generate)( a| new| api| ...)*( key| token)?): the mock's textFor turns it into words no button carries; the recipe was run on openstatus.dev (rehearsed 2026-12-27 on 1.1.5: minted once, check valid, revoked proof check)",
   weaviate:
     "the mint is step 1 ('+ New key'), but the key only appears after the later 'Create key' click, which the mock's dialog-less text match sends to step 1's button",
 };

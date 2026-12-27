@@ -37,7 +37,6 @@ export const CHECK_HOSTS_AHEAD: Readonly<Record<string, string>> = {
   nscale: "inference.api.nscale.com", // keystand-recipes fix-handoff-1222 (a0af088)
   healthchecks: "healthchecks.io", // navmodel S5 local draft (not on a recipes branch yet)
   kan: "kan.bn", // navmodel S5 local draft (not on a recipes branch yet)
-  openstatus: "api.openstatus.dev", // navmodel S5 local draft (not on a recipes branch yet)
   typebot: "app.typebot.com", // navmodel S5 local draft (not on a recipes branch yet)
 };
 
