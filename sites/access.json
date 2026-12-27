@@ -5273,6 +5273,106 @@
         }
       ]
     },
+    "cap": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "email-code"
+      ],
+      "signUp": [
+        "email-code"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Needs emailed sign-in (email-code) turned on in keystand setup. Not yet proven by a Keystand run."
+      ],
+      "checked": [
+        {
+          "by": "docs",
+          "date": "2026-12-27",
+          "result": "navigator dev run signed up, made a key, checked and revoked it on a local draft recipe; the published recipe has not run"
+        }
+      ]
+    },
+    "healthchecks": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "magic-link"
+      ],
+      "signUp": [
+        "magic-link"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Needs emailed sign-in (magic-link) turned on in keystand setup. Not yet proven by a Keystand run."
+      ],
+      "checked": [
+        {
+          "by": "docs",
+          "date": "2026-12-27",
+          "result": "navigator dev run signed up, made a key, checked and revoked it on a local draft recipe; the published recipe has not run"
+        }
+      ]
+    },
+    "kan": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "magic-link"
+      ],
+      "signUp": [
+        "magic-link"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Needs emailed sign-in (magic-link) turned on in keystand setup. Not yet proven by a Keystand run."
+      ],
+      "checked": [
+        {
+          "by": "docs",
+          "date": "2026-12-27",
+          "result": "navigator dev run signed up, made a key, checked and revoked it on a local draft recipe; the published recipe has not run"
+        }
+      ]
+    },
+    "openstatus": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "magic-link"
+      ],
+      "signUp": [
+        "magic-link"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Needs emailed sign-in (magic-link) turned on in keystand setup. Not yet proven by a Keystand run."
+      ],
+      "checked": [
+        {
+          "by": "docs",
+          "date": "2026-12-27",
+          "result": "navigator dev run signed up, made a key, checked and revoked it on a local draft recipe; the published recipe has not run"
+        }
+      ]
+    },
+    "typebot": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "magic-link"
+      ],
+      "signUp": [
+        "magic-link"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Needs emailed sign-in (magic-link) turned on in keystand setup. Not yet proven by a Keystand run."
+      ],
+      "checked": [
+        {
+          "by": "docs",
+          "date": "2026-12-27",
+          "result": "navigator dev run signed up, made a key, checked and revoked it on a local draft recipe; the published recipe has not run"
+        }
+      ]
+    },
     "youcom": {
       "endToEnd": "after-setup",
       "signIn": [
