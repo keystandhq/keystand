@@ -13,7 +13,8 @@ import { loadEngineSource } from "../../src/playwright/rows.ts";
 const HAVE = !!(Deno.env.get("KEYSTAND_PW_CORE") || Deno.env.get("KEYSTAND_PW_LIVE"));
 const FLAG = new URL("../../../navmodel/s5/run/NAV_REPIN", import.meta.url).pathname;
 
-const html = (redrawMs: number, other: boolean, deleted: boolean) => `<!doctype html><title>API Keys</title><h1>API Keys</h1>
+const html = (redrawMs: number, other: boolean, deleted: boolean) =>
+  `<!doctype html><title>API Keys</title><h1>API Keys</h1>
 <button>Create API Key</button><div id=list></div>
 <div id=menu role=menu style="display:none"><div role=menuitem id=del>Delete</div></div>
 <div id=dlg role=alertdialog style="display:none"><h2>Are you absolutely sure?</h2><p>Type <b>ks-sim-a7</b> to confirm.</p>
@@ -58,7 +59,7 @@ async function run(redrawMs: number, other: boolean, repin: boolean) {
       name: "ks-sim-a7",
       display: null,
       method: "auto",
-    // deno-lint-ignore no-explicit-any
+      // deno-lint-ignore no-explicit-any
     } as any);
     return { out, deletes };
   } finally {
@@ -72,7 +73,8 @@ async function run(redrawMs: number, other: boolean, repin: boolean) {
 const LATE = 2600;
 
 pwTest({
-  name: "repin sim: a row drawn again with new text before the press stops row-not-pinned without the marker (product behaviour)",
+  name:
+    "repin sim: a row drawn again with new text before the press stops row-not-pinned without the marker (product behaviour)",
   ignore: !HAVE,
   async fn() {
     const { out, deletes } = await run(LATE, true, false);
@@ -82,7 +84,8 @@ pwTest({
 });
 
 pwTest({
-  name: "repin sim: with NAV_REPIN the list is looked at again until still, the row pinned again, one press, one confirm, revoked",
+  name:
+    "repin sim: with NAV_REPIN the list is looked at again until still, the row pinned again, one press, one confirm, revoked",
   ignore: !HAVE,
   async fn() {
     const { out, deletes } = await run(LATE, true, true);

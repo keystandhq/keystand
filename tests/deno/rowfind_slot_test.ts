@@ -7,8 +7,16 @@ import { lintV1 } from "../../src/core/recipe/lint_v1.ts";
 
 const NAME = "keystand-navs3-ab12";
 const SITE_MASK = "hcw_hcw_************************"; // the site's own display: carries nothing of our key
-const rw = (shown: boolean): RowEvidence => ({ index: 0, pieces: shown ? ["API key", SITE_MASK, "Revoke"] : ["API key", "not set", "Create"], display: null });
-const ro: RowEvidence = { index: 1, pieces: ["API key (read-only)", "hcr_hcr_************************", "Revoke"], display: null };
+const rw = (shown: boolean): RowEvidence => ({
+  index: 0,
+  pieces: shown ? ["API key", SITE_MASK, "Revoke"] : ["API key", "not set", "Create"],
+  display: null,
+});
+const ro: RowEvidence = {
+  index: 1,
+  pieces: ["API key (read-only)", "hcr_hcr_************************", "Revoke"],
+  display: null,
+};
 
 Deno.test("slot: off (no Known.slot) the one row that shows no name or mask stays 'none', as decided 2026-12-21", () => {
   assertEquals(decide([rw(true)], { name: NAME }).action, "none");
@@ -31,7 +39,11 @@ Deno.test("slot: the row after the delete ('not set') is no longer ours; two slo
 
 Deno.test("slot: lint takes revoke.slot only as fixed words beside a named rowButton", () => {
   const base = {
-    site: "healthchecks", domains: ["healthchecks.io"], envVar: "HC_API_KEY", startUrl: "https://healthchecks.io/a/", keysPage: "https://healthchecks.io/a/",
+    site: "healthchecks",
+    domains: ["healthchecks.io"],
+    envVar: "HC_API_KEY",
+    startUrl: "https://healthchecks.io/a/",
+    keysPage: "https://healthchecks.io/a/",
     steps: [{ action: "click", selector: "a.c", mints: true }, { action: "readKey", selector: "#m input" }],
     check: { url: "https://healthchecks.io/api/v3/checks/", header: "X-Api-Key", value: "{key}" },
   };
@@ -39,6 +51,9 @@ Deno.test("slot: lint takes revoke.slot only as fixed words beside a named rowBu
     const r = lintV1({ ...base, revoke: rv } as never, "healthchecks");
     return (Array.isArray(r) ? r[0] : (r as { errors?: string[] }).errors ?? []) as string[];
   };
-  assertEquals(errs({ rowButton: "Revoke", confirmButton: "Revoke API key", slot: "API key" }).filter((e) => e.includes("slot")), []);
+  assertEquals(
+    errs({ rowButton: "Revoke", confirmButton: "Revoke API key", slot: "API key" }).filter((e) => e.includes("slot")),
+    [],
+  );
   assert(errs({ rowButton: "Revoke", slot: "API key; drop" }).some((e) => e.includes("revoke.slot")));
 });

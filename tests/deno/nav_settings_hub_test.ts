@@ -9,13 +9,22 @@ const run = (t: string, where = "steps[0].text") => {
   wordRules(c as never, [[where, t]], (w) => w.endsWith("selector"));
   return c.E;
 };
-const had = (() => { try { Deno.statSync(MARK); return true; } catch { return false; } })();
+const had = (() => {
+  try {
+    Deno.statSync(MARK);
+    return true;
+  } catch {
+    return false;
+  }
+})();
 
 Deno.test("settings hub: refused without the marker (product rule unchanged)", () => {
   if (had) Deno.removeSync(MARK);
   try {
     assertEquals(run("Settings & Members").length, 1);
-  } finally { if (had) Deno.writeTextFileSync(MARK, ""); }
+  } finally {
+    if (had) Deno.writeTextFileSync(MARK, "");
+  }
 });
 
 Deno.test("settings hub: with the marker only the exact hub label passes", () => {
@@ -24,7 +33,14 @@ Deno.test("settings hub: with the marker only the exact hub label passes", () =>
   try {
     assertEquals(run("Settings & Members"), []);
     assertEquals(run("settings and members"), []);
-    for (const t of ["Members", "Invite members", "Settings & Members & Billing", "Billing", "Sign out", "Delete account"]) assert(run(t).length >= 1, t);
-    assert(run("button:text-is('Settings & Members')", "steps[0].selector").length >= 1, "a selector is never excepted");
-  } finally { if (!had) Deno.removeSync(MARK); }
+    for (
+      const t of ["Members", "Invite members", "Settings & Members & Billing", "Billing", "Sign out", "Delete account"]
+    ) assert(run(t).length >= 1, t);
+    assert(
+      run("button:text-is('Settings & Members')", "steps[0].selector").length >= 1,
+      "a selector is never excepted",
+    );
+  } finally {
+    if (!had) Deno.removeSync(MARK);
+  }
 });

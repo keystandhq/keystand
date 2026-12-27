@@ -37,7 +37,10 @@ function navDbg(o: Record<string, unknown>): void {
   try {
     const dir = new URL("../../../navmodel/s5/run", import.meta.url).pathname; // wt-s3/src/playwright -> keystand-runs/navmodel/s5/run
     Deno.statSync(`${dir}/DEBUG_REVOKE`);
-    Deno.writeTextFileSync(`${dir}/revoke_debug.log`, JSON.stringify({ t: new Date().toISOString(), ...o }) + "\n", { append: true, mode: 0o600 });
+    Deno.writeTextFileSync(`${dir}/revoke_debug.log`, JSON.stringify({ t: new Date().toISOString(), ...o }) + "\n", {
+      append: true,
+      mode: 0o600,
+    });
   } catch { /* off */ }
 }
 import type { PwPage } from "./run.ts";
@@ -178,7 +181,13 @@ export async function revokeAuto(
     }
   };
   const controlsOf = (n: number) => ev1(listControls, { scope: `[data-ks-row="${n}"]`, attr: "data-ks-ctl" });
-  const layerControls = () => ev1(listControls, { scope: "[data-ks-lay-root]", attr: "data-ks-lay", items: true, ...(navFlag("KEEP_DISABLED") ? { keepDisabled: true } : {}) });
+  const layerControls = () =>
+    ev1(listControls, {
+      scope: "[data-ks-lay-root]",
+      attr: "data-ks-lay",
+      items: true,
+      ...(navFlag("KEEP_DISABLED") ? { keepDisabled: true } : {}),
+    });
   const saysEmpty = (text: string) => text.split("\n").some((l) => isEmptyMessage(l)) || keyCount(text) === 0;
   const reach = async (url: string) => {
     await page.goto(url, { waitUntil: "domcontentloaded" });
@@ -353,14 +362,35 @@ export async function revokeAuto(
         !nowRow || nowRow.n !== row.n || rowStable(nowRow.text) !== rowStable(row.text) ||
         (nd.action === "pick" && !nd.clear && !a.sure)
       ) {
-        navDbg({ at: "last-look", attempt, nd: nd.action, clear: nd.action === "pick" ? nd.clear : null, nowRow: !!nowRow, sameN: nowRow ? nowRow.n === row.n : null, sameText: nowRow ? rowStable(nowRow.text) === rowStable(row.text) : null, lenA: row.text.length, lenB: nowRow ? nowRow.text.length : -1, rowsA: rows.length, rowsB: now.length, tools: nd.action === "pick" ? nd.pick.tools : null });
+        navDbg({
+          at: "last-look",
+          attempt,
+          nd: nd.action,
+          clear: nd.action === "pick" ? nd.clear : null,
+          nowRow: !!nowRow,
+          sameN: nowRow ? nowRow.n === row.n : null,
+          sameText: nowRow ? rowStable(nowRow.text) === rowStable(row.text) : null,
+          lenA: row.text.length,
+          lenB: nowRow ? nowRow.text.length : -1,
+          rowsA: rows.length,
+          rowsB: now.length,
+          tools: nd.action === "pick" ? nd.pick.tools : null,
+        });
         broken = "last-look";
       } else {
         row = nowRow;
         pk = pickRowControl(await readRow(row.n), opts);
         seenNames = pk.names;
         if ("stop" in pk || "stop" in first || pk.tier !== first.tier || pk.pick !== first.pick) {
-          navDbg({ at: "second-pick", attempt, stop: "stop" in pk ? pk.stop : null, tierA: "tier" in first ? first.tier : null, tierB: "tier" in pk ? pk.tier : null, pickA: "pick" in first ? first.pick : null, pickB: "pick" in pk ? pk.pick : null });
+          navDbg({
+            at: "second-pick",
+            attempt,
+            stop: "stop" in pk ? pk.stop : null,
+            tierA: "tier" in first ? first.tier : null,
+            tierB: "tier" in pk ? pk.tier : null,
+            pickA: "pick" in first ? first.pick : null,
+            pickB: "pick" in pk ? pk.pick : null,
+          });
           broken = "second-pick";
         }
       }
@@ -411,7 +441,10 @@ export async function revokeAuto(
     const listUrl = a.openVia ? (page.url() || a.url) : a.url;
 
     // ---------------------------------------------------------------- 3. press once, then only what the press opened
-    if (!await ev1(markBefore, row.n)) { navDbg({ at: "mark-before-press" }); return stop("step-failed", "row-not-pinned"); }
+    if (!await ev1(markBefore, row.n)) {
+      navDbg({ at: "mark-before-press" });
+      return stop("step-failed", "row-not-pinned");
+    }
     if (!await press(`[data-ks-row="${row.n}"] [data-ks-ctl="${pick.pick}"]`)) return stop("step-failed", "other");
     let lay = await settle();
     if (!onDomain(page.url())) return stop("revoke-refused", "off-domain");
@@ -443,7 +476,10 @@ export async function revokeAuto(
             item.stop === "menu-item-not-found" && pick.tier === "opener" ? "opener-not-found" : item.stop,
           );
         }
-        if (!await ev1(markBefore, row.n)) { navDbg({ at: "mark-before-item" }); return stop("step-failed", "row-not-pinned"); }
+        if (!await ev1(markBefore, row.n)) {
+          navDbg({ at: "mark-before-item" });
+          return stop("step-failed", "row-not-pinned");
+        }
         if (!await press(`[data-ks-lay="${item.pick}"]`)) return stop("step-failed", "other");
         about = true;
         lay = await settle();

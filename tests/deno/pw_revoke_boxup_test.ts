@@ -12,9 +12,14 @@ import { loadEngineSource } from "../../src/playwright/rows.ts";
 const HAVE = !!(Deno.env.get("KEYSTAND_PW_CORE") || Deno.env.get("KEYSTAND_PW_LIVE"));
 const FLAG = new URL("../../../navmodel/s5/run/NAV_BOX_UP", import.meta.url).pathname;
 
-const page = (deleted: boolean, sentence: string) => `<!doctype html><title>API keys</title><h1>API keys</h1>
+const page = (deleted: boolean, sentence: string) =>
+  `<!doctype html><title>API keys</title><h1>API keys</h1>
 <table><thead><tr><th>Name</th><th>Key</th><th></th></tr></thead><tbody>
-${deleted ? "" : `<tr><td>ks-sim-kan1</td><td>kan_abc...</td><td><button aria-label="API key options" id=o1>...</button></td></tr>`}
+${
+    deleted
+      ? ""
+      : `<tr><td>ks-sim-kan1</td><td>kan_abc...</td><td><button aria-label="API key options" id=o1>...</button></td></tr>`
+  }
 <tr><td>my laptop</td><td>kan_xyz...</td><td><button aria-label="API key options" id=o2>...</button></td></tr></tbody></table>
 <div id=menu role=menu style="display:none"><button role=menuitem id=rv>Revoke</button></div>
 <div id=dlg role=dialog style="display:none"><h2>Are you sure you want to revoke this API key: ks-sim-kan1?</h2>
@@ -45,12 +50,19 @@ async function run(flag: boolean, sentence = ACK) {
     // deno-lint-ignore no-explicit-any
     await pg.context().route("https://demo.test/**", (r: any) => {
       const path = new URL(r.request().url()).pathname;
-      if (path === "/api/delete") { deletes++; return r.fulfill({ status: 200, contentType: "application/json", body: "{}" }); }
+      if (path === "/api/delete") {
+        deletes++;
+        return r.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+      }
       return r.fulfill({ status: 200, contentType: "text/html", body: page(deletes > 0, sentence) });
     });
     const out = await revokeRow(pg, (await loadEngineSource())!, {
-      url: "https://demo.test/settings/api", domains: ["demo.test"], name: "ks-sim-kan1", method: "auto", simple: true,
-    // deno-lint-ignore no-explicit-any
+      url: "https://demo.test/settings/api",
+      domains: ["demo.test"],
+      name: "ks-sim-kan1",
+      method: "auto",
+      simple: true,
+      // deno-lint-ignore no-explicit-any
     } as any);
     return { out, deletes };
   } finally {

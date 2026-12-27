@@ -30,7 +30,17 @@ export type Tool = "id" | "name-whole" | "name-cut" | "name-rand" | "name" | "ma
 /** The order the tools are tried in. `id` (the site's own key id, from the create response or a row's own attributes) and
  * `name-rand` (the unique random part of our generated name, when the site cut the rest) point at exactly one row or
  * none: two rows are a tie, never a pick by score (decided 2026-12-18). */
-export const ORDER: Tool[] = ["id", "name-whole", "name-cut", "name-rand", "name", "mask", "slot", "new-row", "only-row"];
+export const ORDER: Tool[] = [
+  "id",
+  "name-whole",
+  "name-cut",
+  "name-rand",
+  "name",
+  "mask",
+  "slot",
+  "new-row",
+  "only-row",
+];
 const UNIQUE: Tool[] = ["id", "name-rand", "slot"];
 const WEIGHT: Record<Tool, number> = {
   id: 1,
@@ -156,7 +166,9 @@ export function toolsFor(rows: RowEvidence[], k: Known): Map<number, Tool[]> {
     if (k.display && maskFits(r, k.display)) t.push("mask");
     // the slot row: one piece that IS the slot's words (not "API key (read-only)"), and the row still shows a key (a masked
     // display or a run of mask characters); after the delete the row says "not set" and is no longer ours
-    if (slot && r.pieces.some((p) => norm(p) === slot) && (!!r.display || r.pieces.some((p) => /[*•●·]{3,}/u.test(p)))) {
+    if (
+      slot && r.pieces.some((p) => norm(p) === slot) && (!!r.display || r.pieces.some((p) => /[*•●·]{3,}/u.test(p)))
+    ) {
       t.push("slot");
     }
     if (k.position && k.position.count === rows.length && k.position.index === r.index) t.push("new-row");

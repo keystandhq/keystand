@@ -1288,7 +1288,8 @@ async function revokeOnSiteRun(
   if (rargs) delete rargs.slot;
   if (
     rargs && pwBrowser && Deno.env.get("KEYSTAND_NAV_SLOT") === "1" && typeof recipe?.revoke?.slot === "string" &&
-    /^[A-Za-z][A-Za-z ()-]{1,38}$/.test(recipe.revoke.slot) && secret && recipe.check && checkHostBaked(recipe.check.url)
+    /^[A-Za-z][A-Za-z ()-]{1,38}$/.test(recipe.revoke.slot) && secret && recipe.check &&
+    checkHostBaked(recipe.check.url)
   ) {
     if ((await checkKey(recipe, secret.revealStr(), h.o.fetchFn, false)) === true) rargs.slot = recipe.revoke.slot;
   }

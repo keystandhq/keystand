@@ -640,7 +640,9 @@ async function runRevokeInner(
       }
       // navmodel-engine (dev only, marker NAV_OPENVIA; Typebot live: the link did not draw, the list was never opened, and the page
       // behind it was read as an empty keys list, "already gone"): no link pressed = the list was not opened; nothing is decided
-      if (navFlag("OPENVIA") && ov.ok && ov.pressed === 0) return need("the key list link did not draw, so the list was not opened; nothing was pressed");
+      if (navFlag("OPENVIA") && ov.ok && ov.pressed === 0) {
+        return need("the key list link did not draw, so the list was not opened; nothing was pressed");
+      }
     }
     // the key list loads late on some sites: wait for it to hold the same rows twice in a row. A menu's <li>s hold still
     // long before that, so when the row is found by its text, stable rows without it are waited on for up to 25 s

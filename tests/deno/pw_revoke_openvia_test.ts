@@ -12,10 +12,14 @@ import { loadEngineSource } from "../../src/playwright/rows.ts";
 const HAVE = !!(Deno.env.get("KEYSTAND_PW_CORE") || Deno.env.get("KEYSTAND_PW_LIVE"));
 const FLAG = new URL("../../../navmodel/s5/run/NAV_OPENVIA", import.meta.url).pathname;
 
-const dash = (btn: boolean) => `<!doctype html><title>Typebots</title><header>${btn ? `<button id=s><svg><title>icon</title><path/></svg>Settings &amp; Members</button>` : ""}
+const dash = (btn: boolean) =>
+  `<!doctype html><title>Typebots</title><header>${
+    btn ? `<button id=s><svg><title>icon</title><path/></svg>Settings &amp; Members</button>` : ""
+  }
 <button>My workspace</button></header><main><button>Create a typebot</button></main>
 <script>document.getElementById('s')?.addEventListener('click',()=>{location.href='/w/abc/settings/account'});</script>`;
-const settings = (deleted: boolean) => `<!doctype html><title>Settings</title><div role=dialog><h2>My account</h2><label>Name: <input value="x"></label>
+const settings = (deleted: boolean) =>
+  `<!doctype html><title>Settings</title><div role=dialog><h2>My account</h2><label>Name: <input value="x"></label>
 <h2>API tokens</h2><p>These tokens allow other apps to control your whole account.</p><button id=create>Create</button>
 <table><thead><tr><th>Name</th><th>Created</th><th></th></tr></thead><tbody>
 ${deleted ? "" : `<tr><td>ks-sim-tb1</td><td>2m ago</td><td><button class=d>Delete</button></td></tr>`}
@@ -43,13 +47,26 @@ async function run(flag: boolean, btn = true) {
     // deno-lint-ignore no-explicit-any
     await page.context().route("https://demo.test/**", (r: any) => {
       const path = new URL(r.request().url()).pathname;
-      if (path === "/api/delete") { deletes++; return r.fulfill({ status: 200, contentType: "application/json", body: "{}" }); }
-      return r.fulfill({ status: 200, contentType: "text/html", body: path.startsWith("/w/") ? settings(deletes > 0) : dash(btn) });
+      if (path === "/api/delete") {
+        deletes++;
+        return r.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+      }
+      return r.fulfill({
+        status: 200,
+        contentType: "text/html",
+        body: path.startsWith("/w/") ? settings(deletes > 0) : dash(btn),
+      });
     });
     const out = await revokeRow(page, (await loadEngineSource())!, {
-      url: "https://demo.test/typebots", domains: ["demo.test"], name: "ks-sim-tb1", display: null,
-      rowButton: "Delete", confirmButton: "Delete", rowText: "ks-sim-tb1", openVia: "Settings & Members",
-    // deno-lint-ignore no-explicit-any
+      url: "https://demo.test/typebots",
+      domains: ["demo.test"],
+      name: "ks-sim-tb1",
+      display: null,
+      rowButton: "Delete",
+      confirmButton: "Delete",
+      rowText: "ks-sim-tb1",
+      openVia: "Settings & Members",
+      // deno-lint-ignore no-explicit-any
     } as any);
     return { out, deletes };
   } finally {
@@ -61,7 +78,8 @@ async function run(flag: boolean, btn = true) {
 }
 
 pwTest({
-  name: "openVia sim: an icon <title> beside the words: without the marker the list is never opened and nothing is deleted",
+  name:
+    "openVia sim: an icon <title> beside the words: without the marker the list is never opened and nothing is deleted",
   ignore: !HAVE,
   async fn() {
     const { out, deletes } = await run(false);

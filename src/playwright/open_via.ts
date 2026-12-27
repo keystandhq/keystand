@@ -16,13 +16,20 @@ export interface OpenViaPage {
 }
 interface OpenViaRoleLoc {
   count(): Promise<number>;
-  first(): { isVisible(): Promise<boolean>; click(o?: { timeout?: number }): Promise<unknown>; evaluate?<T>(fn: (el: Element) => T): Promise<T> };
+  first(): {
+    isVisible(): Promise<boolean>;
+    click(o?: { timeout?: number }): Promise<unknown>;
+    evaluate?<T>(fn: (el: Element) => T): Promise<T>;
+  };
 }
 
 /** navmodel-engine (dev only, marker NAV_OPENVIA; Typebot: its "Settings & Members" button holds an icon whose <svg><title> adds a word, so
  * the exact text match never draws). The ONE button, link or tab whose name holds the words AND whose own text without its icons'
  * text is exactly the words; two or more candidates, or none: null (no guess). */
-export async function openViaByRole(page: OpenViaPage, text: string): Promise<ReturnType<OpenViaRoleLoc["first"]> | null> {
+export async function openViaByRole(
+  page: OpenViaPage,
+  text: string,
+): Promise<ReturnType<OpenViaRoleLoc["first"]> | null> {
   if (!page.getByRole) return null;
   const hits: Array<ReturnType<OpenViaRoleLoc["first"]>> = [];
   for (const role of ["button", "link", "tab"]) {
