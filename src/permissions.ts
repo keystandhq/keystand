@@ -35,7 +35,6 @@ export const CHECK_HOSTS_AHEAD: Readonly<Record<string, string>> = {
   goldrush: "api.covalenthq.com", // keystand-recipes fix-handoff-1222 (a0af088)
   notte: "api.notte.cc", // the 2026-12-22 handoff copy (not on a recipes branch yet)
   nscale: "inference.api.nscale.com", // keystand-recipes fix-handoff-1222 (a0af088)
-  cap: "cap.so", // navmodel S5 local draft (not on a recipes branch yet)
   healthchecks: "healthchecks.io", // navmodel S5 local draft (not on a recipes branch yet)
   kan: "kan.bn", // navmodel S5 local draft (not on a recipes branch yet)
   openstatus: "api.openstatus.dev", // navmodel S5 local draft (not on a recipes branch yet)
@@ -129,7 +128,7 @@ export const CHECK_HOSTS: readonly string[] = [
   "api.cartesia.ai",
   "healthchecks.io", // navigator (S5) site: Healthchecks check host, from its API docs
   "api.openstatus.dev", // navigator (S5) site: loop 2 OpenStatus check host, from its OpenAPI document
-  "cap.so", // navigator (S5) site: loop 3 Cap check host (/api/v1/auth/status), from its CLI source
+  "cap.so", // cap (published 2026-12-27): check host /api/v1/auth/status, from its CLI source
   "app.typebot.com", // navigator (S5) site: loop 6 Typebot check host (/api/v1/workspaces), from its API docs
   "kan.bn", // navigator (S5) site: loop 6 Kan check host (/api/v1/users/me), from its API docs
   "api.novita.ai",
