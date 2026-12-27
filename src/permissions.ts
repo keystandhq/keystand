@@ -36,7 +36,6 @@ export const CHECK_HOSTS_AHEAD: Readonly<Record<string, string>> = {
   notte: "api.notte.cc", // the 2026-12-22 handoff copy (not on a recipes branch yet)
   nscale: "inference.api.nscale.com", // keystand-recipes fix-handoff-1222 (a0af088)
   healthchecks: "healthchecks.io", // navmodel S5 local draft (not on a recipes branch yet)
-  kan: "kan.bn", // navmodel S5 local draft (not on a recipes branch yet)
   typebot: "app.typebot.com", // navmodel S5 local draft (not on a recipes branch yet)
 };
 
