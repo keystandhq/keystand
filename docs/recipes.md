@@ -412,6 +412,12 @@ Management, then Cloud Management Keys). Then `openVia` is a list of up to 3 lin
   (served since ENGINE 16); an installed copy older than 16 never takes such a recipe from the feed. The Keystand
   extension presses `openVia` (either form) from engine 17; the helper sends such a revoke only to an engine-17
   extension ([extension-parity.md](extension-parity.md)).
+- Since 1.1.5 (Playwright): an entry that does not draw as exact text (an icon's `<title>` adds a word) is pressed when
+  exactly ONE button, link or tab has those words as its own text without its icons; when no entry was pressed the list
+  is never read as "already gone" ([invariants.md](invariants.md), "Navigator engine features").
+- `revoke.slot` (Playwright, since 1.1.5): the fixed row words of a site that holds one key of a kind and shows no name
+  or mask (Healthchecks: `"slot": "API key"`, beside a named `rowButton`). Used only when the stored key answers its
+  check on a baked check host 2xx right then, and the pick always asks once.
 - Navigation only: each entry is matched as the exact text of a link or tab, pressed at most once. Lint and the runner
   refuse (before anything is pressed) an entry with delete-like, replacing or bulk wording (delete, remove, revoke,
   regenerate, rotate, roll, reset, expire, "revoke all"...).

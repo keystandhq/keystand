@@ -128,7 +128,7 @@ export function listControls(a: { scope: string; attr: string; items?: boolean; 
   const vis = (e: Element) => {
     if ((e as HTMLElement).getClientRects().length === 0) return false;
     const cs = getComputedStyle(e);
-    // navmodel-engine (opt-in keepDisabled): a disabled button drawn with `pointer-events: none` (shadcn's disabled style) is still
+    // keepDisabled (KEEP_DISABLED, asked for only by revoke method auto's confirm step): a disabled button drawn with `pointer-events: none` (shadcn's disabled style) is still
     // shown; it is listed, marked disabled, so a type-to-confirm dialog's Delete is seen before the word is typed (S5 loop 2, OpenStatus)
     const off = (e as HTMLButtonElement).disabled === true || e.getAttribute("aria-disabled") === "true";
     return cs.visibility !== "hidden" && (cs.pointerEvents !== "none" || (a.keepDisabled === true && off));

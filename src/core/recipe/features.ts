@@ -456,7 +456,7 @@ export const UNGATED: string[] = [
   // Playwright runner only; an engine that does not know it opens keysPage, finds no row and refuses the revoke
   // the helper answers a revoke with this sentence before any job exists: no engine runs it
   "revoke.unsupported",
-  // navmodel one-slot revoke (Playwright only, off unless KEYSTAND_NAV_SLOT=1): the helper hands it to the finder only
+  // one-slot revoke (Playwright only; on since 1.1.5): the helper hands it to the finder only
   // after the stored key answers its baked check 2xx, and drops whatever the recipe put there otherwise. An engine that
   // doesn't know it finds no row by name, id or mask and refuses or asks, as without the field: nothing is mis-run
   "revoke.slot",

@@ -386,7 +386,7 @@ export const REVOKE_KEYS = new Set([
   "words",
   "verify",
   "recorded",
-  // navmodel-engine (dev branch only): a one-slot site's row words; the finder uses them only after a live check (rowfind Known.slot)
+  // one-slot revoke (on since 1.1.5): a one-slot site's row words; the finder uses them only after a live check (rowfind Known.slot)
   "slot",
 ]);
 /** The revoke fields that name a control or a confirm shape: the recipe's own method. None goes with `method: "auto"`. */
@@ -838,11 +838,13 @@ const SKIP_ONLY_RE = /^\s*(?:skip|later|not now|maybe later|dismiss|close|no,? t
 const SKIP_AREA_RE_G = /invites?|members?|billing|payment|webhooks?/giu;
 export const skipOnly = (t: string) => SKIP_ONLY_RE.test(pyI(foldConfusables(t)));
 
-// navmodel-engine (dev branch only, off unless the marker file NAV_SETTINGS_HUB exists): a label that is EXACTLY a combined settings
+// SETTINGS_HUB (on since 1.1.5): a click/step label that is EXACTLY a combined settings
 // hub ("Settings & Members", Typebot's only way to its account settings, which open on "My account") is no risky area by itself.
 // Anything more (an invite, a member's row, billing) still refuses.
 const SETTINGS_HUB_RE = /^\s*settings\s*(?:&|and)\s*members\s*$/iu;
 const settingsHubOk = (folded: string) => SETTINGS_HUB_RE.test(folded) && navFlag("SETTINGS_HUB");
+/** The same exception for lint v2's risk words (a step's aria/text words, never a selector): one rule in both lints. */
+export const settingsHubLabel = (t: string) => settingsHubOk(pyI(foldConfusables(t)));
 
 export function wordRules(
   c: Ctx,

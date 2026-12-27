@@ -11,7 +11,7 @@ export interface OpenViaPage {
   getByText(text: string, o: { exact: boolean }): {
     first(): { isVisible(): Promise<boolean>; click(o?: { timeout?: number }): Promise<unknown> };
   };
-  /** navmodel-engine (dev only, marker NAV_OPENVIA): the role fallback below; absent in the product's fakes = no fallback */
+  /** the role fallback below (OPENVIA, on since 1.1.5); a fake without it = no fallback */
   getByRole?(role: string, o: { name: string }): OpenViaRoleLoc;
 }
 interface OpenViaRoleLoc {
@@ -23,7 +23,7 @@ interface OpenViaRoleLoc {
   };
 }
 
-/** navmodel-engine (dev only, marker NAV_OPENVIA; Typebot: its "Settings & Members" button holds an icon whose <svg><title> adds a word, so
+/** OPENVIA (on since 1.1.5; Typebot: its "Settings & Members" button holds an icon whose <svg><title> adds a word, so
  * the exact text match never draws). The ONE button, link or tab whose name holds the words AND whose own text without its icons'
  * text is exactly the words; two or more candidates, or none: null (no guess). */
 export async function openViaByRole(
@@ -59,7 +59,7 @@ export interface OpenViaOpts {
   beforeFirst?: () => Promise<void>;
   /** ms to let a page settle after a press */
   settle: number;
-  /** navmodel-engine (dev only): try openViaByRole when the exact text match does not draw */
+  /** OPENVIA: try openViaByRole when the exact text match does not draw */
   roleFallback?: boolean;
 }
 

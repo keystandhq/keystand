@@ -1,8 +1,8 @@
-// navmodel-engine (dev branch only, never merged). Browser tests (KEYSTAND_PW_CORE; skipped otherwise): the OpenStatus
+// REPIN (on in the product since 1.1.5). Browser tests (KEYSTAND_PW_CORE; skipped otherwise): the OpenStatus
 // "row-not-pinned" stop (S5 loop 2, revoke 1). A shadcn-style keys table (name, description, prefix, scope badge, expires date,
 // one menu, a type-the-name confirm) whose row is drawn once and then drawn AGAIN with different text a little later (a late
 // client re-render: a date formatted again after hydration). The engine's last look before the press sees a different row text
-// and stops before any press. With the marker NAV_REPIN the engine waits for the list to hold still once more and pins the row
+// and stops before any press. On (the product) the engine waits for the list to hold still once more and pins the row
 // again (looks only; nothing is pressed between); the press stays one press, the confirm one confirm.
 import { pwTest } from "./_pw_tier.ts";
 import { assert, assertEquals } from "./_assert.ts";
@@ -11,7 +11,7 @@ import { revokeRow } from "../../src/playwright/revoke_row.ts";
 import { loadEngineSource } from "../../src/playwright/rows.ts";
 
 const HAVE = !!(Deno.env.get("KEYSTAND_PW_CORE") || Deno.env.get("KEYSTAND_PW_LIVE"));
-const FLAG = new URL("../../../navmodel/s5/run/NAV_REPIN", import.meta.url).pathname;
+import { navFlagsOff } from "../../src/playwright/nav_flags.ts";
 
 const html = (redrawMs: number, other: boolean, deleted: boolean) =>
   `<!doctype html><title>API Keys</title><h1>API Keys</h1>
@@ -40,7 +40,7 @@ async function run(redrawMs: number, other: boolean, repin: boolean) {
   const dir = await Deno.makeTempDir({ prefix: "keystand-pw-" });
   const s = await launchFresh(dir);
   let deletes = 0;
-  if (repin) await Deno.writeTextFile(FLAG, "");
+  if (!repin) navFlagsOff.add("REPIN");
   try {
     // deno-lint-ignore no-explicit-any
     const page = s.page as any;
@@ -63,7 +63,7 @@ async function run(redrawMs: number, other: boolean, repin: boolean) {
     } as any);
     return { out, deletes };
   } finally {
-    if (repin) await Deno.remove(FLAG).catch(() => {});
+    navFlagsOff.delete("REPIN");
     await s.close();
     await Deno.remove(dir, { recursive: true }).catch(() => {});
   }
@@ -74,7 +74,7 @@ const LATE = 2600;
 
 pwTest({
   name:
-    "repin sim: a row drawn again with new text before the press stops row-not-pinned without the marker (product behaviour)",
+    "repin sim: a row drawn again with new text before the press stops row-not-pinned switched off (product behaviour)",
   ignore: !HAVE,
   async fn() {
     const { out, deletes } = await run(LATE, true, false);
@@ -85,7 +85,7 @@ pwTest({
 
 pwTest({
   name:
-    "repin sim: with NAV_REPIN the list is looked at again until still, the row pinned again, one press, one confirm, revoked",
+    "repin sim: on (the product) the list is looked at again until still, the row pinned again, one press, one confirm, revoked",
   ignore: !HAVE,
   async fn() {
     const { out, deletes } = await run(LATE, true, true);
@@ -95,7 +95,7 @@ pwTest({
 });
 
 pwTest({
-  name: "repin sim: no re-render: revoked either way (the marker changes nothing on a still list)",
+  name: "repin sim: no re-render: revoked either way (the switch changes nothing on a still list)",
   ignore: !HAVE,
   async fn() {
     for (const repin of [false, true]) {

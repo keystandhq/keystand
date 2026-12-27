@@ -127,11 +127,11 @@ export const CHECK_HOSTS: readonly string[] = [
   "api.bfl.ai",
   "asr.api.speechmatics.com",
   "api.cartesia.ai",
-  "healthchecks.io", // navmodel-engine (dev only): S5 Healthchecks check host, from its API docs
-  "api.openstatus.dev", // navmodel-engine (dev only): S5 loop 2 OpenStatus check host, from its OpenAPI document
-  "cap.so", // navmodel-engine (dev only): S5 loop 3 Cap check host (/api/v1/auth/status), from its CLI source
-  "app.typebot.com", // navmodel-engine (dev only): S5 loop 6 Typebot check host (/api/v1/workspaces), from its API docs
-  "kan.bn", // navmodel-engine (dev only): S5 loop 6 Kan check host (/api/v1/users/me), from its API docs
+  "healthchecks.io", // navigator (S5) site: Healthchecks check host, from its API docs
+  "api.openstatus.dev", // navigator (S5) site: loop 2 OpenStatus check host, from its OpenAPI document
+  "cap.so", // navigator (S5) site: loop 3 Cap check host (/api/v1/auth/status), from its CLI source
+  "app.typebot.com", // navigator (S5) site: loop 6 Typebot check host (/api/v1/workspaces), from its API docs
+  "kan.bn", // navigator (S5) site: loop 6 Kan check host (/api/v1/users/me), from its API docs
   "api.novita.ai",
   "agents.lumalabs.ai",
   "uptime.betterstack.com",

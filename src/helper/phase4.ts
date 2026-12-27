@@ -1254,11 +1254,35 @@ export async function revokeOnSite(
 ): Promise<Res> {
   const tr: { v: unknown; why?: string } = { v: null };
   const out = withTrace(await revokeOnSiteRun(h, fl, e, cwd, flags, blast, tr, siteOnly, named, sure), tr.v);
-  // why the site part stopped, as one fixed code (src/core/revoke_why.ts): for the logs, read by nothing
-  if (tr.why && out[1] && typeof out[1] === "object" && !Array.isArray(out[1]) && (out[1] as Obj).status !== "ok") {
+  // why the site part stopped, as one fixed code (src/core/revoke_why.ts): for the logs, read by nothing. A key the helper
+  // proved revoked (the immediate check answered 401 after our one press: proof "check"; or the request / the list) did not
+  // stop on the site, whatever the runner said before that proof: a store copy left behind (partial) is no "proof-unclear".
+  const revokedOnSite = out[1] && typeof out[1] === "object" && !Array.isArray(out[1]) &&
+    (((out[1] as Obj).action === "revoked" || (out[1] as Obj).action === "revoked-on-site") &&
+      ["check", "request", "list", "list-response"].includes(String((out[1] as Obj).proof ?? "")));
+  if (
+    tr.why && !revokedOnSite && out[1] && typeof out[1] === "object" && !Array.isArray(out[1]) &&
+    (out[1] as Obj).status !== "ok"
+  ) {
     (out[1] as Obj).why = tr.why;
   }
   return out;
+}
+
+/** The one-slot words the revoke job may carry (recipe revoke.slot, on since 1.1.5), or null. Only on the Playwright browser,
+ * only fixed words, only for a stored key whose recipe check is on a baked check host, and only when that check answers 2xx
+ * right now (`check` is called with the key only then; only its yes/no is used). */
+export async function revokeSlotFor(
+  recipe: Obj | null | undefined,
+  secret: { revealStr(): string } | null,
+  pwBrowser: boolean,
+  check: (recipe: Obj, key: string) => Promise<boolean | null | undefined>,
+): Promise<string | null> {
+  const w = recipe?.revoke?.slot;
+  if (!pwBrowser || typeof w !== "string" || !/^[A-Za-z][A-Za-z ()-]{1,38}$/.test(w)) return null;
+  if (!secret || !recipe?.check || !checkHostBaked(recipe.check.url)) return null;
+  if ((await check(recipe, secret.revealStr())) === true) return w;
+  return null;
 }
 
 async function revokeOnSiteRun(
@@ -1281,17 +1305,15 @@ async function revokeOnSiteRun(
   const pwBrowser = await browserIsPlaywright(h.o.home, cwd && isAbsolute(cwd) ? cwd : null);
   const [rargs, need, prob] = revokeJobArgs(e, recipe ?? {}, secret ? secret.revealStr() : null, true);
   if (rargs && sure) rargs.sure = true;
-  // navmodel-engine (dev branch only, off by default): a one-slot site (recipe revoke.slot: the row words of the site's one
-  // key of that kind; no name or usable mask is shown) lets the finder's `slot` tool point at that row ONLY when the stored
-  // key answers its baked check 2xx right now: one key per slot, and ours is live, so the slot holds ours. The recipe alone
-  // never sets it (anything the recipe put under revoke.slot is dropped first). Never on without KEYSTAND_NAV_SLOT=1.
+  // One-slot revoke (recipe revoke.slot, on since 1.1.5, Playwright only; docs/invariants.md "Navigator engine features"):
+  // the row words of the site's one key of that kind (no name or usable mask is shown). The finder's `slot` tool may point
+  // at that row ONLY when the stored key answers its check on a baked check host 2xx right now: one key per slot, and ours
+  // is live, so the slot holds ours. The recipe alone never sets it (anything the recipe put under revoke.slot is dropped
+  // first). `slot` is no clear tool: the pick always asks once (a typed yes, --sure, or revoke_approval trusted_own/trusted).
   if (rargs) delete rargs.slot;
-  if (
-    rargs && pwBrowser && Deno.env.get("KEYSTAND_NAV_SLOT") === "1" && typeof recipe?.revoke?.slot === "string" &&
-    /^[A-Za-z][A-Za-z ()-]{1,38}$/.test(recipe.revoke.slot) && secret && recipe.check &&
-    checkHostBaked(recipe.check.url)
-  ) {
-    if ((await checkKey(recipe, secret.revealStr(), h.o.fetchFn, false)) === true) rargs.slot = recipe.revoke.slot;
+  if (rargs) {
+    const slot = await revokeSlotFor(recipe, secret, pwBrowser, (r, k) => checkKey(r, k, h.o.fetchFn, false));
+    if (slot) rargs.slot = slot;
   }
   if (prob) {
     return [200, {

@@ -1,19 +1,16 @@
-// navmodel-engine (dev branch only, never merged): marker NAV_FIELD_NAME. InstantDB's login (S5 loop 6) puts its email box in an empty
-// <label> with only a placeholder: the aria tree names it "" and the navigator read a nameless box (no email field, no form). With the
-// marker, a nameless aria text field takes the DOM walk's words and type at the same place, only when the two field counts agree.
+// FIELD_NAME (on in the product since 1.1.5). InstantDB's login (S5 loop 6) puts its email box in an empty
+// <label> with only a placeholder: the aria tree names it "" and the navigator read a nameless box (no email field, no form). With it, a nameless aria text field takes the DOM walk's words and type at the same place, only when the two field counts agree.
 import { assertEquals } from "./_assert.ts";
 import { fromAria } from "../../src/playwright/snapshot.ts";
+import { navFlagsOff } from "../../src/playwright/nav_flags.ts";
 
-const FLAG = new URL("../../../navmodel/s5/run/NAV_FIELD_NAME", import.meta.url).pathname;
+// on = the product (since 1.1.5); off = the test seam navFlagsOff, the behaviour before it
 async function withFlag<T>(on: boolean, fn: () => T): Promise<T> {
-  const had = await Deno.stat(FLAG).then(() => true, () => false);
-  if (on && !had) await Deno.writeTextFile(FLAG, "");
-  if (!on && had) await Deno.remove(FLAG);
+  if (!on) navFlagsOff.add("FIELD_NAME");
   try {
-    return fn();
+    return await fn();
   } finally {
-    if (on && !had) await Deno.remove(FLAG).catch(() => {});
-    if (!on && had) await Deno.writeTextFile(FLAG, "");
+    navFlagsOff.delete("FIELD_NAME");
   }
 }
 // deno-lint-ignore no-explicit-any
@@ -33,7 +30,7 @@ const dom = (fields: Array<{ name: string; type: string; autocomplete: string }>
 });
 const at = { host: "www.example.test", path: "/dash" };
 
-Deno.test("field name: off by default, a placeholder-only box stays nameless", async () => {
+Deno.test("field name: switched off, a placeholder-only box stays nameless (before 1.1.5)", async () => {
   // deno-lint-ignore no-explicit-any
   const s = await withFlag(
     false,
@@ -43,7 +40,7 @@ Deno.test("field name: off by default, a placeholder-only box stays nameless", a
   assertEquals([tb.name, tb.type ?? null], ["", null]);
 });
 
-Deno.test("field name: with NAV_FIELD_NAME the box takes the DOM's words and email type", async () => {
+Deno.test("field name: on (the product) the box takes the DOM's words and email type", async () => {
   // deno-lint-ignore no-explicit-any
   const s = await withFlag(
     true,

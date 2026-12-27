@@ -223,7 +223,12 @@ const HAVE_RECIPES = (() => {
 })();
 
 /** `check` is the answer of every check, or a list of answers one after another (the last repeats). */
-async function helperRun(runnerData: Obj, checkIn: boolean | null | "none" | (boolean | null)[], siteRecord?: Obj) {
+async function helperRun(
+  runnerData: Obj,
+  checkIn: boolean | null | "none" | (boolean | null)[],
+  siteRecord?: Obj,
+  pointers: Obj[] = [],
+) {
   const seq = Array.isArray(checkIn) ? [...checkIn] : null;
   const check = seq ? seq[0] : checkIn;
   const home = await Deno.makeTempDir({ prefix: "keystand-proof-" });
@@ -260,7 +265,7 @@ async function helperRun(runnerData: Obj, checkIn: boolean | null | "none" | (bo
       owner: "yours",
       source: "extension",
       sha256: "0".repeat(64),
-      pointers: [],
+      pointers,
       createdAt: "2026-12-18T10:00:00Z",
       siteRecord: siteRecord ?? { confidence: "certain", display: "dg_...wxyz", rowBy: "display" },
     });
@@ -324,6 +329,36 @@ Deno.test({
   async fn() {
     const r = await helperRun(ok({ revoked: false, unverified: true, proof: "unverified" }), false);
     assertEquals([r.body.action, r.body.proof, r.stored.status], ["revoked", "check", "revoked"]);
+  },
+});
+
+Deno.test({
+  name:
+    "proof helper: the runner said proof-unclear, the check answered 401 => proof 'check', no proof-unclear code even when a store copy is left (Cap, robot five)",
+  ignore: !HAVE_RECIPES,
+  async fn() {
+    // a .env copy in a project this revoke was not run from: the cleanup leaves it (partial), the site part is done
+    const away = [{
+      store: "env",
+      loc: "env:p-00000000:DEEPGRAM_API_KEY",
+      scope: { project: "p-00000000", file: ".env" },
+      at: "2026-12-18T10:00:00Z",
+      name: "DEEPGRAM_API_KEY",
+    }];
+    const r = await helperRun(
+      ok({ revoked: false, unverified: true, proof: "unverified", why: "proof-unclear" }),
+      false,
+      undefined,
+      away,
+    );
+    assertEquals([r.body.action, r.body.proof, r.stored.status], ["revoked", "check", "revoked"]);
+    assertEquals(r.body.why, undefined, JSON.stringify(r.body));
+    // nothing decisive: the code stays (a stop the dev log should see)
+    const u = await helperRun(
+      ok({ revoked: false, unverified: true, proof: "unverified", why: "proof-unclear" }),
+      null,
+    );
+    assertEquals([u.body.reason, u.body.why], ["could_not_verify", "proof-unclear"]);
   },
 });
 

@@ -130,7 +130,7 @@ export interface RevokeResult {
 
 export interface RevokeOpts {
   label: string;
-  /** navmodel-engine (dev only): the one-slot row words the helper proved live (rowfind Known.slot); a plain modal our
+  /** one-slot revoke (on since 1.1.5): the row words the helper proved live (rowfind Known.slot); a plain modal our
    * press opened may be adopted by naming them, as it may by naming our label */
   slot?: string | null;
   /** compared with the page's masked display, never printed */
@@ -621,6 +621,7 @@ async function runRevokeInner(
       return { status: "refused", reason: "the keys page sent us off the recipe's domains" };
     }
 
+    let viaMissed = false;
     if (rv.openVia) {
       // one link, or up to 3 pressed in order (engine 16); a single-page app draws the first seconds after the address
       // loads (Friendli). Navigation only: the words were refused above when delete-like.
@@ -638,11 +639,10 @@ async function runRevokeInner(
       if (!ov.ok && ov.why === "off-domain") {
         return { status: "refused", reason: "the key list link sent us off the recipe's domains" };
       }
-      // navmodel-engine (dev only, marker NAV_OPENVIA; Typebot live: the link did not draw, the list was never opened, and the page
-      // behind it was read as an empty keys list, "already gone"): no link pressed = the list was not opened; nothing is decided
-      if (navFlag("OPENVIA") && ov.ok && ov.pressed === 0) {
-        return need("the key list link did not draw, so the list was not opened; nothing was pressed");
-      }
+      // OPENVIA (on since 1.1.5; Typebot: the link did not draw, the list was never opened, and the page behind it was read as
+      // an empty keys list, "already gone"): no link pressed = the list may not be open. Our row found on the page is still
+      // found (a one-off "Got it" that did not show is passed over, as before); only "already gone" is never concluded.
+      if (navFlag("OPENVIA") && ov.ok && ov.pressed === 0) viaMissed = true;
     }
     // the key list loads late on some sites: wait for it to hold the same rows twice in a row. A menu's <li>s hold still
     // long before that, so when the row is found by its text, stable rows without it are waited on for up to 25 s
@@ -700,6 +700,7 @@ async function runRevokeInner(
       }
       if (lv === "ours") return need("the key is on the site's list but its row did not draw; nothing was pressed");
       // an empty list says so in words: our key is already gone. A list that drew nothing is not that.
+      if (viaMissed) return need("the key list link did not draw, so the list was not opened; nothing was pressed");
       if (await listDrawnEmpty(page)) return { status: "already-gone", reason: "the keys list is empty" };
       return need("the key list did not load");
     }
@@ -731,6 +732,7 @@ async function runRevokeInner(
       // list says it is empty); twice, a beat apart
       // a row whose words a masker blanked ("[KEY...") proves nothing: never "gone" from text we could not read
       if (rows.some((r) => /\[KEY/.test(r.text))) return need("a row's words were masked; nothing was pressed");
+      if (viaMissed) return need("the key list link did not draw, so the list was not opened; nothing was pressed");
       if (
         await listDrawn(page, rv, rows, true) &&
         (await page.waitForTimeout(1500), await listDrawn(page, rv, await collect(), true))

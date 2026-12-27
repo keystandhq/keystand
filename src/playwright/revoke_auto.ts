@@ -31,18 +31,9 @@ import { declineBanners, type LayerPage } from "./layers.ts";
 import { rowStable } from "./rows.ts";
 import { navFlag } from "./nav_flags.ts";
 
-// navmodel-engine (dev branch only): fixed words and counts for a `row-not-pinned` stop, written only when the marker file exists
-// (the runner's env is cleared, HOME included, so a file beside this checkout is the switch). Never page text, never a key.
-function navDbg(o: Record<string, unknown>): void {
-  try {
-    const dir = new URL("../../../navmodel/s5/run", import.meta.url).pathname; // wt-s3/src/playwright -> keystand-runs/navmodel/s5/run
-    Deno.statSync(`${dir}/DEBUG_REVOKE`);
-    Deno.writeTextFileSync(`${dir}/revoke_debug.log`, JSON.stringify({ t: new Date().toISOString(), ...o }) + "\n", {
-      append: true,
-      mode: 0o600,
-    });
-  } catch { /* off */ }
-}
+// The facts of a `row-not-pinned` stop (fixed words and counts): kept for reading in a debugger, written nowhere. The product
+// writes no file beside itself (the navmodel dev switch that logged these was removed in 1.1.5).
+function navDbg(_o: Record<string, unknown>): void {}
 import type { PwPage } from "./run.ts";
 import { watchRequests } from "./revoke_proof.ts";
 import { cleanEmailConfirm } from "../core/recipe/email_confirm.ts";
@@ -181,12 +172,14 @@ export async function revokeAuto(
     }
   };
   const controlsOf = (n: number) => ev1(listControls, { scope: `[data-ks-row="${n}"]`, attr: "data-ks-ctl" });
-  const layerControls = () =>
+  // keepDisabled (KEEP_DISABLED, on since 1.1.5): a greyed control of the layer is listed too, marked disabled. Asked for
+  // only by the confirm step below, and only when the enabled controls hold no confirm and the dialog has one field.
+  const layerControls = (keepDisabled = false) =>
     ev1(listControls, {
       scope: "[data-ks-lay-root]",
       attr: "data-ks-lay",
       items: true,
-      ...(navFlag("KEEP_DISABLED") ? { keepDisabled: true } : {}),
+      ...(keepDisabled && navFlag("KEEP_DISABLED") ? { keepDisabled: true } : {}),
     });
   const saysEmpty = (text: string) => text.split("\n").some((l) => isEmptyMessage(l)) || keyCount(text) === 0;
   const reach = async (url: string) => {
@@ -338,10 +331,10 @@ export async function revokeAuto(
       }
       return ctls;
     };
-    // navmodel-engine (dev branch only, marker NAV_REPIN, off = the product): the list was drawn again between our looks (OpenStatus,
-    // S5 loop 2: a late client re-render), so the last look or the second read of our row's controls no longer matches. Nothing has
-    // been pressed yet: look again until the list holds still, decide again with the same rules (the same tool picked the row, the
-    // same clear-ness) and pin again from the start: first read, last look, second read. Once only; without the marker, the stop.
+    // REPIN (on since 1.1.5): the list was drawn again between our looks (OpenStatus: a late client re-render), so the last look
+    // or the second read of our row's controls no longer matches. Nothing has been pressed yet: look again until the list holds
+    // still, decide again with the same rules (the same tool picked the row, the same clear-ness) and pin again from the start:
+    // first read, last look, second read. Once only, and never after a press; a second mismatch is the stop.
     let first: ReturnType<typeof pickRowControl>;
     let now: PageRow[] = [];
     let pk: ReturnType<typeof pickRowControl> | null = null;
@@ -496,8 +489,17 @@ export async function revokeAuto(
         return stop("revoke-refused", "another-keys-row");
       }
       let btns = await layerControls() as Ctl[];
-      seenNames = btns.map((c) => classify(c, opts).name);
       let cp = pickConfirm(btns, { ...opts, aboutDelete: about });
+      // a type-to-confirm dialog draws its confirm greyed (often pointer-events:none) until the name is typed: with no
+      // confirm among the enabled controls and exactly one field, look again with the greyed ones listed. A greyed pick is
+      // never pressed as it is: the word is typed first, the controls read again, and a confirm still greyed stops.
+      let keep = false;
+      if (!("pick" in cp) && lay.fields === 1 && navFlag("KEEP_DISABLED")) {
+        const all = await layerControls(true) as Ctl[];
+        const cp2 = pickConfirm(all, { ...opts, aboutDelete: about });
+        if ("pick" in cp2) [btns, cp, keep] = [all, cp2, true];
+      }
+      seenNames = btns.map((c) => classify(c, opts).name);
       const isConfirm = lay.dialog || lay.fields > 0 || btns.some((c) => classify(c, opts).kind === "cancel");
       if ("stop" in cp && (isConfirm || cp.stop === "two-confirms")) {
         await escape();
@@ -513,7 +515,7 @@ export async function revokeAuto(
           await wait(300);
         }
         const open = lay.boxes.filter((b) => !b.checked);
-        // navmodel-engine (dev only, marker NAV_BOX_UP; S5 loop 6, Kan): the box's sentence sits in a sibling element, not in a
+        // BOX_UP (on since 1.1.5; Kan): the box's sentence sits in a sibling element, not in a
         // label, aria or its own parent ("I acknowledge that this API key will be permanently revoked"). The box's label is then
         // the text of its nearest ancestor (3 levels at most) that holds this one checkbox and no control, 200 characters at most.
         if (open.length === 1 && !open[0].label && navFlag("BOX_UP")) {
@@ -529,7 +531,7 @@ export async function revokeAuto(
           );
           await wait(300);
         }
-        btns = await layerControls() as Ctl[];
+        btns = await layerControls(keep) as Ctl[];
         cp = pickConfirm(btns, { ...opts, aboutDelete: about });
         if ("stop" in cp || cp.disabled) {
           await escape();
@@ -725,7 +727,7 @@ export async function revokeAuto(
   }
 }
 
-/** In page, self-contained (NAV_BOX_UP): the sentence beside a layer checkbox with no label of its own. */
+/** In page, self-contained (BOX_UP): the sentence beside a layer checkbox with no label of its own. */
 export function boxSentence(i: number): string {
   let el = document.querySelector(`[data-ks-lay-box="${i}"]`) as HTMLElement | null;
   for (let up = 0; el && up < 3; up++) {

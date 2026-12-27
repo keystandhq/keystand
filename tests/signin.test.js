@@ -464,6 +464,45 @@ test("phone, passkey, authenticator and payment pages: stop", () => {
   assert.strictEqual(run(["body", ["h1", "Welcome"], ["input", { autocomplete: "cc-number" }]], LOGIN).res.reason, "payment");
 });
 
+// ---- a new account's plan picker: the free plan, never a paid one (Kan's /onboarding/select-plan, robot five 2026-12-27) ----
+const KAN_PLANS = "https://kan.example.com/onboarding/select-plan?plan=solo&billing=annual&returnUrl=%2Fboards";
+const planPage = (soloOn, extra = []) => ["body",
+  ["h2", "Choose a plan"], ["p", "Pick a plan to get started. All paid plans include a 14-day free trial."],
+  ["div", { role: "radiogroup" }, ["div", { role: "radio", id: "monthly", "aria-checked": "false" }, "Monthly"], ["div", { role: "radio", id: "annual", "aria-checked": "true" }, "Annual"]],
+  ["button", { id: "solo", type: "button", "aria-pressed": soloOn ? "true" : "false" }, ["span", "Solo"], ["span", "Free"], ["p", "Good for individuals starting out who just need the essentials."]],
+  ["button", { id: "team", type: "button", "aria-pressed": soloOn ? "false" : "true" }, ["span", "Team"], ["span", "$8/user/mo"], ["span", "-20%"], ["p", "Best for teams who want to collaborate and move faster together."]],
+  ["button", { id: "cancel" }, "Cancel"], ["button", { id: "go" }, "Continue"], ...extra];
+const OURS = { domains: ["kan.example.com"], signup: true, tried: { sso: true } };
+
+test("plan picker after our own sign-up: the free plan already chosen, the one Continue is pressed", () => {
+  const r = run(planPage(true), KAN_PLANS, OURS);
+  assert.deepStrictEqual(r.res, { route: "onboarding", outcome: "clicked", filled: 0, plan: "free" });
+  assert.deepStrictEqual(r.clicks, ["go"]);
+});
+
+test("plan picker: a paid plan shown as chosen: the free plan is chosen first (one press), never Continue with the paid one", () => {
+  const r = run(planPage(false), KAN_PLANS, OURS);
+  assert.deepStrictEqual(r.res, { route: "onboarding", outcome: "clicked", filled: 1, plan: "free" });
+  assert.deepStrictEqual(r.clicks, ["solo"]);
+});
+
+test("plan picker: still the human's without our sign-up, without sign_up, with a card, two free plans, a field or no plain Continue", () => {
+  const stopped = (r) => { assert.strictEqual(r.res.reason, "payment", JSON.stringify(r.res)); assert.deepStrictEqual(r.clicks, []); };
+  stopped(run(planPage(true), KAN_PLANS, { domains: ["kan.example.com"], tried: { sso: true } }));
+  stopped(run(planPage(true), KAN_PLANS, { ...OURS, policy: { ...ALL, sign_up: false } }));
+  stopped(run(planPage(true, [["input", { autocomplete: "cc-number" }]]), KAN_PLANS, OURS));
+  stopped(run(planPage(true, [["iframe", { src: "https://js.stripe.com/v3/elements-inner-card-placeholder.html", style: "width: 300px; height: 40px;" }]]), KAN_PLANS, OURS));
+  stopped(run(planPage(true, [["button", { id: "hobby", "aria-pressed": "false" }, "Hobby Free forever"]]), KAN_PLANS, OURS));
+  stopped(run(planPage(true, [["input", { type: "text", placeholder: "Company" }]]), KAN_PLANS, OURS));
+  const noGo = planPage(true).filter((x) => !(Array.isArray(x) && x[1] && x[1].id === "go"));
+  stopped(run([...noGo, ["button", { id: "up" }, "Upgrade"]], KAN_PLANS, OURS));
+  stopped(run([...noGo, ["button", { id: "trial" }, "Start free trial"]], KAN_PLANS, OURS));
+  // a page that only says "Choose a plan" with no free plan on it: unchanged
+  stopped(run(["body", ["h1", "Choose a plan"], ["button", { id: "pro" }, "Pro $20/mo"], ["button", "Continue"]], KAN_PLANS, OURS));
+  // a free trial of a paid plan is no free plan here
+  stopped(run(["body", ["h1", "Choose a plan"], ["button", { id: "t", "aria-pressed": "true" }, "Pro free trial"], ["button", { id: "p" }, "Pro $20/mo"], ["button", "Continue"]], KAN_PLANS, OURS));
+});
+
 // ---- passkey / WebAuthn / Touch ID pages on the providers (Kimi, 2026-12-08: Google's /v3/signin/challenge/pk) ----
 const PASSKEY_URLS = [
   "https://accounts.google.com/v3/signin/challenge/pk?TL=placeholder&checkConnection=youtube&flowName=GlifWebSignIn",

@@ -28,6 +28,7 @@ import {
   readKeyRules,
   regexProblem,
   REQUIRED_V1,
+  settingsHubLabel,
   TOP_KEYS,
   truthy,
   wordRules,
@@ -159,7 +160,10 @@ export function riskRules(c: Ctx): void {
   }
   for (const [p, t] of stepWords(r)) {
     const m = t.match(RISKY_RE);
-    if (m) c.E.push(`${p}: risky wording ('${t}') outside revoke`);
+    // the settings-hub label "Settings & Members" exactly (SETTINGS_HUB, as in lint v1's wordRules); a textRe is no label
+    if (m && !(/\.selectors\[\d+\]$/.test(p) && settingsHubLabel(t))) {
+      c.E.push(`${p}: risky wording ('${t}') outside revoke`);
+    }
   }
   const fills = JSON.stringify(r.steps ?? []);
   if (!isObj(r.expiry) && !findAll(DATE_PLUS_RE_G, fills).length) {

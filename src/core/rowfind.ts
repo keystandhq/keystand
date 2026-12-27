@@ -19,7 +19,7 @@ export interface Known {
   display?: string | null;
   /** where the new row was in the list at the mint: its index and the row count then */
   position?: { index: number; count: number } | null;
-  /** navmodel-engine (dev branch only, off unless the helper runs with KEYSTAND_NAV_SLOT=1): a one-slot site's row words
+  /** one-slot revoke (on since 1.1.5, Playwright only): a one-slot site's row words
    * (recipe revoke.slot, e.g. Healthchecks' "API key": the site holds one key of that kind and shows no name or usable
    * mask). The helper sets it ONLY after the stored key answered its check 2xx just now, which proves the slot holds our
    * key; the recipe alone never sets it. */

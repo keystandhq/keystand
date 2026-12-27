@@ -1,7 +1,7 @@
-// navmodel-engine (dev branch only, never merged). Browser tests (KEYSTAND_PW_CORE; skipped otherwise): the Kan revoke stop (S5 loop 6).
+// BOX_UP (on in the product since 1.1.5). Browser tests (KEYSTAND_PW_CORE; skipped otherwise): the Kan revoke stop (S5 loop 6).
 // Kan's revoke dialog keeps "Revoke API key" disabled until one checkbox is ticked; the box has no label, no aria name and an empty
-// parent: its sentence ("I acknowledge that this API key will be permanently revoked") is in a sibling element. Without the marker
-// method auto stops (confirm-not-found) and nothing is deleted. With NAV_BOX_UP the one box is read by its nearest ancestor's sentence,
+// parent: its sentence ("I acknowledge that this API key will be permanently revoked") is in a sibling element. Switched off (navFlagsOff)
+// method auto stops (confirm-not-found) and nothing is deleted. On (the product) the one box is read by its nearest ancestor's sentence,
 // ticked, and the confirm pressed once. A box beside a sentence about other keys is never ticked.
 import { pwTest } from "./_pw_tier.ts";
 import { assert, assertEquals } from "./_assert.ts";
@@ -10,7 +10,7 @@ import { revokeRow } from "../../src/playwright/revoke_row.ts";
 import { loadEngineSource } from "../../src/playwright/rows.ts";
 
 const HAVE = !!(Deno.env.get("KEYSTAND_PW_CORE") || Deno.env.get("KEYSTAND_PW_LIVE"));
-const FLAG = new URL("../../../navmodel/s5/run/NAV_BOX_UP", import.meta.url).pathname;
+import { navFlagsOff } from "../../src/playwright/nav_flags.ts";
 
 const page = (deleted: boolean, sentence: string) =>
   `<!doctype html><title>API keys</title><h1>API keys</h1>
@@ -41,9 +41,8 @@ async function run(flag: boolean, sentence = ACK) {
   const dir = await Deno.makeTempDir({ prefix: "keystand-pw-" });
   const s = await launchFresh(dir);
   let deletes = 0;
-  const had = await Deno.stat(FLAG).then(() => true, () => false);
-  if (flag && !had) await Deno.writeTextFile(FLAG, "");
-  if (!flag && had) await Deno.remove(FLAG);
+  // on = the product (since 1.1.5); off = the test seam navFlagsOff (the behaviour before it)
+  if (!flag) navFlagsOff.add("BOX_UP");
   try {
     // deno-lint-ignore no-explicit-any
     const pg = s.page as any;
@@ -66,15 +65,14 @@ async function run(flag: boolean, sentence = ACK) {
     } as any);
     return { out, deletes };
   } finally {
-    if (flag && !had) await Deno.remove(FLAG).catch(() => {});
-    if (!flag && had) await Deno.writeTextFile(FLAG, "");
+    navFlagsOff.delete("BOX_UP");
     await s.close();
     await Deno.remove(dir, { recursive: true }).catch(() => {});
   }
 }
 
 pwTest({
-  name: "box-up sim: a label-less acknowledge box: without the marker auto stops, nothing deleted",
+  name: "box-up sim: a label-less acknowledge box: switched off auto stops, nothing deleted",
   ignore: !HAVE,
   async fn() {
     const { out, deletes } = await run(false);
@@ -84,7 +82,7 @@ pwTest({
 });
 
 pwTest({
-  name: "box-up sim: with NAV_BOX_UP the box is read by its sibling sentence, ticked, our row deleted once",
+  name: "box-up sim: on (the product) the box is read by its sibling sentence, ticked, our row deleted once",
   ignore: !HAVE,
   async fn() {
     const { out, deletes } = await run(true);
@@ -94,7 +92,7 @@ pwTest({
 });
 
 pwTest({
-  name: "box-up sim: with NAV_BOX_UP a sentence about all other keys is never ticked",
+  name: "box-up sim: on (the product) a sentence about all other keys is never ticked",
   ignore: !HAVE,
   async fn() {
     const { out, deletes } = await run(true, "I understand this also revokes all other API keys.");

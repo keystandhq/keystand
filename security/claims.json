@@ -1177,8 +1177,8 @@
       },
       {
         "file": "src/helper/phase4.ts",
-        "match": "if ((await checkKey(recipe, secret.revealStr(), h.o.fetchFn, false)) === true) rargs.slot = recipe.revoke.slot;",
-        "why": "navmodel one-slot revoke (off unless KEYSTAND_NAV_SLOT=1, Playwright only): key check (provider API on a baked check host, through check.ts checkKey) before the slot tool may point at a row; only the yes/no reaches the runner, never the key"
+        "match": "if ((await check(recipe, secret.revealStr())) === true) return w;",
+        "why": "one-slot revoke (recipe revoke.slot, on since 1.1.5, Playwright only): key check (provider API on a baked check host, through check.ts checkKey) before the slot tool may point at a row; only the yes/no reaches the runner, never the key"
       },
       {
         "file": "src/helper/phase4.ts",

@@ -475,7 +475,7 @@ export function fromAria(tree: AriaNode[] | AriaNode, at: { host: string; path: 
     }
   };
   for (const n of Array.isArray(tree) ? tree : [tree]) walk(n, { in: "page", depth: 0 });
-  // navmodel-engine (dev only, marker NAV_FIELD_NAME; S5 loop 6, InstantDB): an email box inside an empty <label> with only a
+  // FIELD_NAME (on since 1.1.5; InstantDB): an email box inside an empty <label> with only a
   // placeholder has no aria name, so the aria tree gave "" and no type. When the aria text fields and the DOM walk's text fields
   // are the same count, a nameless aria field takes the DOM field's words (label, else placeholder) and type at the same place.
   if (navFlag("FIELD_NAME")) {

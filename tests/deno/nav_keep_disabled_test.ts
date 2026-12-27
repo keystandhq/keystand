@@ -1,5 +1,6 @@
-// navmodel-engine (dev branch only): listControls' opt-in keepDisabled. A type-to-confirm dialog's Delete drawn disabled with
-// `pointer-events: none` (shadcn) is listed (marked disabled) only with the flag; without it the product's behaviour is unchanged.
+// listControls' keepDisabled (KEEP_DISABLED, on since 1.1.5, asked for only by revoke method auto's confirm step when the enabled
+// controls hold no confirm and the dialog has one field). A type-to-confirm dialog's Delete drawn disabled with `pointer-events: none`
+// (shadcn) is listed (marked disabled) only when asked; every other caller's list is unchanged.
 import { assertEquals } from "./_assert.ts";
 import { listControls } from "../../src/core/row_controls_page.ts";
 
@@ -37,7 +38,7 @@ function page() {
 const names = (cs: Array<{ name?: string; text?: string; disabled?: boolean }>) =>
   cs.map((c) => `${String(c.name ?? c.text ?? "").trim().toLowerCase()}${c.disabled ? "(disabled)" : ""}`);
 
-Deno.test("listControls: without keepDisabled a pointer-events:none disabled Delete is not listed (product behaviour)", () => {
+Deno.test("listControls: without keepDisabled a pointer-events:none disabled Delete is not listed (every caller but the confirm step)", () => {
   page();
   const out = names(listControls({ scope: "[data-ks-lay-root]", attr: "data-ks-lay", items: true }) as never);
   assertEquals(out.some((n) => n.startsWith("delete")), false);

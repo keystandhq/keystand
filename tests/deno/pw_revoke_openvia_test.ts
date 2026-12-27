@@ -1,7 +1,7 @@
-// navmodel-engine (dev branch only, never merged). Browser tests (KEYSTAND_PW_CORE; skipped otherwise): the Typebot revoke stop (S5 loop 6).
+// OPENVIA (on in the product since 1.1.5). Browser tests (KEYSTAND_PW_CORE; skipped otherwise): the Typebot revoke stop (S5 loop 6).
 // The keys list sits behind a "Settings & Members" button whose icon is an <svg><title>icon</title></svg>, so the exact text match of
-// revoke.openVia never draws. Without the marker the product presses nothing there and the page behind (a dashboard with no rows) was read
-// as "already gone" (the stored key's check caught it: nothing deleted). With the marker NAV_OPENVIA: the ONE button whose own text without
+// revoke.openVia never draws. Switched off (navFlagsOff) the product presses nothing there and the page behind (a dashboard with no rows) was read
+// as "already gone" (the stored key's check caught it: nothing deleted). On (the product): the ONE button whose own text without
 // its icons is exactly the words is pressed, and a link that never draws is "the list was not opened" (needs-human), never "gone".
 import { pwTest } from "./_pw_tier.ts";
 import { assert, assertEquals } from "./_assert.ts";
@@ -10,7 +10,7 @@ import { revokeRow } from "../../src/playwright/revoke_row.ts";
 import { loadEngineSource } from "../../src/playwright/rows.ts";
 
 const HAVE = !!(Deno.env.get("KEYSTAND_PW_CORE") || Deno.env.get("KEYSTAND_PW_LIVE"));
-const FLAG = new URL("../../../navmodel/s5/run/NAV_OPENVIA", import.meta.url).pathname;
+import { navFlagsOff } from "../../src/playwright/nav_flags.ts";
 
 const dash = (btn: boolean) =>
   `<!doctype html><title>Typebots</title><header>${
@@ -37,10 +37,8 @@ async function run(flag: boolean, btn = true) {
   const dir = await Deno.makeTempDir({ prefix: "keystand-pw-" });
   const s = await launchFresh(dir);
   let deletes = 0;
-  // a marker the driver left on (live runs) is put back as it was: off for the no-marker case, kept for the marker case
-  const had = await Deno.stat(FLAG).then(() => true, () => false);
-  if (flag && !had) await Deno.writeTextFile(FLAG, "");
-  if (!flag && had) await Deno.remove(FLAG);
+  // on = the product (since 1.1.5); off = the test seam navFlagsOff (the behaviour before it)
+  if (!flag) navFlagsOff.add("OPENVIA");
   try {
     // deno-lint-ignore no-explicit-any
     const page = s.page as any;
@@ -70,16 +68,14 @@ async function run(flag: boolean, btn = true) {
     } as any);
     return { out, deletes };
   } finally {
-    if (flag && !had) await Deno.remove(FLAG).catch(() => {});
-    if (!flag && had) await Deno.writeTextFile(FLAG, "");
+    navFlagsOff.delete("OPENVIA");
     await s.close();
     await Deno.remove(dir, { recursive: true }).catch(() => {});
   }
 }
 
 pwTest({
-  name:
-    "openVia sim: an icon <title> beside the words: without the marker the list is never opened and nothing is deleted",
+  name: "openVia sim: an icon <title> beside the words: switched off the list is never opened and nothing is deleted",
   ignore: !HAVE,
   async fn() {
     const { out, deletes } = await run(false);
@@ -89,7 +85,7 @@ pwTest({
 });
 
 pwTest({
-  name: "openVia sim: with NAV_OPENVIA the one button is pressed, our row (not the other) deleted once",
+  name: "openVia sim: on (the product) the one button is pressed, our row (not the other) deleted once",
   ignore: !HAVE,
   async fn() {
     const { out, deletes } = await run(true);
@@ -99,7 +95,7 @@ pwTest({
 });
 
 pwTest({
-  name: "openVia sim: with NAV_OPENVIA a link that never draws is 'not opened' (needs-human), never already-gone",
+  name: "openVia sim: on (the product) a link that never draws is 'not opened' (needs-human), never already-gone",
   ignore: !HAVE,
   async fn() {
     const { out, deletes } = await run(true, false);

@@ -424,6 +424,39 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   regenerate-only answers; a discovered key needs its person's yes; a low-probability row asks; trusted input only for
   the delete click; no remote code; the domain ceiling. `recorded` in such a recipe is documentation and reaches no
   engine.
+- **Navigator engine features (on in the product since 1.1.5; robot five 2026-12-27, maintainer: yes).** Before 1.1.5
+  they ran only beside a dev checkout (marker files, `KEYSTAND_NAV_SLOT=1`); now they are on for everyone, with no
+  marker, env var or setting that turns one on or off (`src/playwright/nav_flags.ts`; tests switch one off in-process).
+  Each keeps its own narrow rule, and nothing above is loosened:
+  1. _Greyed confirm (type-to-confirm), method auto only._ When the enabled controls of the dialog our press opened hold
+     no confirm and the dialog has exactly one field, its greyed controls are listed too. A greyed confirm is never
+     pressed as it is: our name (or the dialog's quoted word) is typed into that field first, the controls are read
+     again, and a confirm still greyed stops (`confirm-not-found`). One press, never retried.
+  2. _Pin again, method auto only._ When the list drew itself again between our looks (the last look or the second read
+     of our row's controls no longer match), and nothing has been pressed yet, the engine waits for the list to hold
+     still and decides again with the same rules: the same tool must pick the row with the same clear-ness. Once only;
+     never after a press; a second mismatch stops (`row-not-pinned`).
+  3. _The "I understand" box by its sentence, method auto only._ The one unticked box of the dialog our press opened
+     that has no label of its own is read by its nearest ancestor (3 levels at most) that holds this one checkbox and no
+     other control, 200 characters at most; it is ticked only when that sentence is an "I understand" sentence (never
+     one about all keys or another key).
+  4. _openVia by role._ When the recipe's `openVia` words do not draw as exact text, the ONE button, link or tab whose
+     own text without its icons is exactly those words is pressed (navigation words only, as before; two or none: no
+     press). With no openVia link pressed the list may not be open: our row found on the page is still found, but the
+     list is never read as "already gone" (`needs_human`).
+  5. _One-slot revoke (`revoke.slot`, Playwright only)._ A site that holds one key of a kind in a fixed row and shows no
+     name or usable mask (Healthchecks' "API key"). The helper hands the slot words to the finder ONLY when the stored
+     key answers its recipe check on a baked check host 2xx right now (one key per slot, ours is live, so the slot holds
+     ours); the recipe alone never sets it. The slot row is a low-probability match: it always asks once (a typed yes,
+     `--sure`, or `revoke_approval` `trusted_own`/`trusted`); one row only, two slot rows are a tie; never a bulk
+     control; after the delete, the row showing no key is the proof as for any row.
+  6. _Settings hub (lint)._ A step's words that are EXACTLY "Settings & Members" (or "Settings and Members") are no
+     risky area; anything more (an invite, a member's row, billing) and every selector still refuse.
+  7. _Field names (sign-in snapshot)._ A text field the aria tree gives no name takes the DOM field's own words and type
+     at the same place, only when the two field counts agree.
+- **The proof's reason code.** A revoke the helper proved (the immediate check answered 401 after our one press:
+  `proof: "check"`; or the request or the reloaded list) carries no stop code from the runner, also when a store copy
+  was left behind (`partial`): the runner's "proof-unclear" before the helper's check is not the result.
 - `revoke`: the website first (stop if it fails), then every store pointer, recovery store last. A one-key site
   (`oneKey`) `rotate`s the other way round: pending ledger row, the site row only (every store copy stays), then the new
   key through `create`, its check, its delivery, and only then the old key's copies are cleared. A failed revoke makes
@@ -539,6 +572,12 @@ recipe, feed, email, telemetry or another account can answer one is a real bug.
   is still a stop; emailed codes and magic links are used (one sign-in link, from the recipe's sender, as above). Where
   an older line below says role, company or a survey is "the human's", this paragraph wins. One rule set
   (`src/core/consent.ts`) serves the Playwright loop, the extension and the Muse guide.
+- **A plan picker during our own sign-up: the free plan (1.1.5, robot five 2026-12-27).** A page whose heading or
+  address alone says payment ("Choose a plan"), with no card field, no payment frame, no password and nothing to type,
+  right after this run's own sign-up with `sign_up` on: the ONE plan whose own words say free (or $0) and nothing paid,
+  trial or upgrade is chosen (one press, only when a paid plan is shown as chosen), then the one plain Continue/Next is
+  pressed. Two free plans, no priced plan beside it, no plain way on, or an Upgrade / Checkout / Start trial button as
+  the only way on: the payment stop, as before (`extension/signin.js`, shared by both browsers).
 - **Hard limits, never settings:** CAPTCHAs are never solved or bypassed; a password is never typed, read or stored;
   payment details and paid plans are never entered or accepted (a trial that asks for no card is not a paid plan: the
   run says so in one line after `get`); the agent never sees a key value. Phone/SMS codes, passkeys and authenticator

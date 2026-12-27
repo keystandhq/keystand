@@ -1,9 +1,10 @@
-// navmodel-engine (dev branch only): the one-slot tool. A site that holds one key of a kind in a fixed row (Healthchecks'
+// The one-slot tool (recipe revoke.slot, on in the product since 1.1.5, no env var). A site that holds one key of a kind in a fixed row (Healthchecks'
 // "API key" row) and shows no name or usable mask: the helper sets Known.slot only after the stored key answered 2xx, so
 // the slot row is ours. Without Known.slot nothing changes. Placeholder words and masks only; no key.
 import { assert, assertEquals } from "./_assert.ts";
 import { decide, type RowEvidence, stillOurs } from "../../src/core/rowfind.ts";
 import { lintV1 } from "../../src/core/recipe/lint_v1.ts";
+import { revokeSlotFor } from "../../src/helper/phase4.ts";
 
 const NAME = "keystand-navs3-ab12";
 const SITE_MASK = "hcw_hcw_************************"; // the site's own display: carries nothing of our key
@@ -56,4 +57,31 @@ Deno.test("slot: lint takes revoke.slot only as fixed words beside a named rowBu
     [],
   );
   assert(errs({ rowButton: "Revoke", slot: "API key; drop" }).some((e) => e.includes("revoke.slot")));
+});
+
+Deno.test("slot gate: the helper hands the slot words over only on Playwright, baked check host, check 2xx now", async () => {
+  const key = { revealStr: () => "placeholder-not-a-key" };
+  const recipe = {
+    site: "healthchecks",
+    check: { url: "https://healthchecks.io/api/v3/checks/", header: "X-Api-Key", value: "{key}" },
+    revoke: { rowButton: "Revoke", slot: "API key" },
+  };
+  let calls = 0;
+  const yes = () => (calls++, Promise.resolve(true));
+  assertEquals(await revokeSlotFor(recipe, key, true, yes), "API key");
+  // the key no longer works (or the check could not say): no slot, the finder has no slot tool
+  assertEquals(await revokeSlotFor(recipe, key, true, () => Promise.resolve(false)), null);
+  assertEquals(await revokeSlotFor(recipe, key, true, () => Promise.resolve(null)), null);
+  calls = 0;
+  // the extension, no stored key, no check, a check host that is not baked, words that are not plain: never asked
+  assertEquals(await revokeSlotFor(recipe, key, false, yes), null);
+  assertEquals(await revokeSlotFor(recipe, null, true, yes), null);
+  assertEquals(await revokeSlotFor({ ...recipe, check: undefined }, key, true, yes), null);
+  assertEquals(
+    await revokeSlotFor({ ...recipe, check: { ...recipe.check, url: "https://evil.example/api" } }, key, true, yes),
+    null,
+  );
+  assertEquals(await revokeSlotFor({ ...recipe, revoke: { slot: "API key; drop" } }, key, true, yes), null);
+  assertEquals(await revokeSlotFor({ ...recipe, revoke: { rowButton: "Revoke" } }, key, true, yes), null);
+  assertEquals(calls, 0, "the key is never revealed to a check that cannot hand the slot over");
 });

@@ -77,7 +77,7 @@ export interface RevokeArgs {
   site?: string;
   /** a person (or --sure, or a setting) said yes to a low-probability row: the one "are you sure" (docs/revoke-simple.md) */
   sure?: boolean;
-  /** navmodel-engine (dev only): the one-slot row words, set by the helper only after the stored key answered 2xx (rowfind Known.slot) */
+  /** one-slot revoke (on since 1.1.5): the row words, set by the helper only after the stored key answered 2xx (rowfind Known.slot) */
   slot?: string | null;
   /** where the new row was in the list at the mint (the diff-at-creation record), when the ledger kept it */
   position?: { index: number; count: number } | null;

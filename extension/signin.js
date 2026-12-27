@@ -1141,6 +1141,51 @@ function signInPage(arg) {
     }
     return { probe: true, stop: stopLine, signup: signupPage, ...(combined ? { combined: true } : {}), termsGate: termsUpdate && !vis("nav, aside, [role=navigation]").length, el: kind, ...(kind === "sso" ? { provider: ssoOf(el) } : {}) };
   }
+  // A new account's plan picker (Kan's /onboarding/select-plan "Choose a plan": Solo "Free" already chosen, Team "$8/user/mo",
+  // one Continue; robot five 2026-12-27). Only the heading or address said payment: no card field, no payment frame, nothing
+  // to type. Right after this run's own sign-up (sign_up on), the ONE plan whose own words say free (or $0) and nothing paid,
+  // trial or upgrade is chosen, then the one plain Continue/Next is pressed. A paid plan, a trial, a card, an "Upgrade" or
+  // "Checkout" button is never pressed; two free plans, a selected paid plan or two ways on stop as before (the human's).
+  if (stopLine === "payment" && (paySignal === "heading" || paySignal === "path")) {
+    const fp = freePlanStep();
+    if (fp) return fp;
+  }
+  function freePlanStep() {
+    if (a.where !== "site" || a.signup !== true || !pol.sign_up) return null;
+    if ((tried.onboard || 0) >= 4) return null;
+    if (vis('input[type="password"], input[autocomplete^=cc-], iframe[src*="js.stripe.com"], iframe[src*=braintree i], iframe[src*="paypal.com"]').length) return null;
+    const text = lower(document.body.innerText || "");
+    if (/\b(card number|credit card|debit card|cvc|cvv|billing address|payment method)\b/.test(text)) return null;
+    // nothing to type on a plan page (a filled or empty text field means it is a form of some other kind)
+    if (vis("input, select, textarea").some((el) => !["hidden", "radio", "checkbox", "submit", "button"].includes(String(el.type || "").toLowerCase()) && !cookieBanner(el))) return null;
+    const PAID = /(?:[$€£¥]\s?[1-9]|[1-9][\d.,]*\s?(?:usd|eur|gbp)\b|\bper (?:month|year|user|seat)\b|\/\s?(?:mo|month|yr|year|user|seat)\b|\b(?:trial|upgrade|pro|premium|team|teams|business|enterprise|paid|subscribe|checkout|buy|purchase)\b)/;
+    const FREE = /\bfree\b|[$€£¥]\s?0(?![\d.,]*[1-9])/;
+    // every shown text piece of a plan card, a space between pieces (a badge drawn in its own element: "Solo" "Free")
+    const spaced = (el) => { const parts = []; const walk = (n) => { for (const c of n.childNodes || []) { if (c.nodeType === 3) parts.push(c.textContent); else if (c.nodeType === 1 && visible(c)) walk(c); } }; walk(el); return parts.join(" "); };
+    const isOn = (el) => el.getAttribute("aria-pressed") === "true" || el.getAttribute("aria-checked") === "true" || el.getAttribute("aria-selected") === "true"
+      || el.checked === true || (el.getAttribute("data-state") || "") === "checked" || (el.getAttribute("data-headlessui-state") || "").split(" ").includes("checked");
+    const opts = vis("button, [role=radio], [role=option], [role=tab], label, input[type=radio]").filter((el) => !chrome_(el) && !cookieBanner(el)
+      && !(el.tagName === "INPUT" && el.closest("label")) && !el.closest("[role=radiogroup] [role=radio] *"))
+      .map((el) => ({ el, words: lower(el.tagName === "INPUT" ? labelText(el) : spaced(el) || label(el)) }))
+      .filter((o) => o.words.length >= 3 && o.words.length <= 400);
+    const free = opts.filter((o) => FREE.test(o.words) && !PAID.test(o.words.replace(/[$€£¥]\s?0+(?:[.,]0+)?(?:\s?(?:\/|per)\s?\w+)?/g, " ")) && !disabled(o.el));
+    // the plan cards: the free one and at least one priced one; a billing toggle (Monthly / Annual) is not a plan
+    const priced = opts.filter((o) => PAID.test(o.words) && !FREE.test(o.words));
+    if (free.length !== 1 || !priced.length) return null;
+    if (priced.some((o) => isOn(o.el))) {
+      // a paid plan shown as chosen: choose the free one instead (one press), never go on with the paid one
+      if (isOn(free[0].el)) return null;
+    }
+    if (!isOn(free[0].el)) {
+      click(free[0].el);
+      return { route: "onboarding", outcome: "clicked", filled: 1, plan: "free" };
+    }
+    const GO = /^(continue|next|get started|continue (with|on) (the )?free( plan)?|start for free|choose free|select free|stay on free|go to (the )?(dashboard|app))$/i;
+    const go = vis("button, input[type=submit], [role=button]").filter((b) => b.tagName !== "A" && !chrome_(b) && !cookieBanner(b) && GO.test(label(b)));
+    if (go.length !== 1 || disabled(go[0])) return null;
+    click(go[0]);
+    return { route: "onboarding", outcome: "clicked", filled: 0, plan: "free" };
+  }
   if (stopLine) return { ...stop("none", stopLine), ...(paySignal && stopLine === "payment" ? { signal: paySignal } : {}) };
   // Drive `fill <ref> {code}` (background.js, after loginTargetProblem said the marked element is a code field): the
   // emailed code into that field, or, when it is one box of a split code, one character per box of its group.
