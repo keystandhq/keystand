@@ -388,6 +388,9 @@ export const REVOKE_KEYS = new Set([
   "recorded",
   // one-slot revoke (on since 1.1.5): a one-slot site's row words; the finder uses them only after a live check (rowfind Known.slot)
   "slot",
+  // since 1.1.8 (Kong Konnect): seconds the site takes to stop accepting a deleted key; the helper's proof check is asked
+  // again for that long (nothing is pressed again; still 2xx at the end is still a failure)
+  "checkLag",
 ]);
 /** The revoke fields that name a control or a confirm shape: the recipe's own method. None goes with `method: "auto"`. */
 export const REVOKE_NAMED_KEYS = [
@@ -1294,6 +1297,13 @@ export function lintTail(c: Ctx): void {
             "revoke.emailConfirm: no check, so a delete whose mail never arrives can never be settled by `keystand check`",
           );
         }
+      }
+      // since 1.1.8 (Kong Konnect): the helper's proof check is asked again for that many seconds
+      if (rv.checkLag !== undefined && rv.checkLag !== null) {
+        const lag = rv.checkLag;
+        if (typeof lag !== "number" || !Number.isInteger(lag) || lag < 30 || lag > 600) {
+          E.push("revoke.checkLag: whole seconds, 30 to 600");
+        } else if (!isObj(r.check)) E.push("revoke.checkLag: only with a check (it waits for the check to say 401)");
       }
       if ("unsupported" in rv) {
         // the site's keys cannot be deleted from here (WorkOS: only expired): the helper answers with this sentence and

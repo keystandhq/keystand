@@ -418,6 +418,10 @@ Management, then Cloud Management Keys). Then `openVia` is a list of up to 3 lin
 - `revoke.slot` (Playwright, since 1.1.5): the fixed row words of a site that holds one key of a kind and shows no name
   or mask (Healthchecks: `"slot": "API key"`, beside a named `rowButton`). Used only when the stored key answers its
   check on a baked check host 2xx right then, and the pick always asks once.
+- `revoke.checkLag` (since 1.1.8, read by the helper only): whole seconds, 30 to 600, that the site takes to stop
+  accepting a deleted key (Kong Konnect: about 6 minutes). After the delete, the proof check is asked again every 30 s
+  for that long. Nothing is pressed again, and a key that still answers 2xx at the end is still `key_still_valid`.
+  Needs a `check`.
 - Navigation only: each entry is matched as the exact text of a link or tab, pressed at most once. Lint and the runner
   refuse (before anything is pressed) an entry with delete-like, replacing or bulk wording (delete, remove, revoke,
   regenerate, rotate, roll, reset, expire, "revoke all"...).

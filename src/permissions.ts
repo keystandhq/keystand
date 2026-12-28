@@ -35,7 +35,6 @@ export const CHECK_HOSTS_AHEAD: Readonly<Record<string, string>> = {
   goldrush: "api.covalenthq.com", // keystand-recipes fix-handoff-1222 (a0af088)
   notte: "api.notte.cc", // the 2026-12-22 handoff copy (not on a recipes branch yet)
   nscale: "inference.api.nscale.com", // keystand-recipes fix-handoff-1222 (a0af088)
-  "fish-audio": "api.fish.audio", // navigator S5 loop 8 draft (not on a recipes branch yet)
   "kong-konnect": "global.api.konghq.com", // navigator S5 loop 8 draft (not on a recipes branch yet)
   teable: "app.teable.ai", // navigator S5 loop 9 draft (not on a recipes branch yet)
   tolgee: "app.tolgee.io", // navigator S5 loop 9 draft (not on a recipes branch yet)

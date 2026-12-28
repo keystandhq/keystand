@@ -158,3 +158,19 @@ export function decideProof(runner: { revoked: boolean; proof?: Proof | null }, 
 /** Waits before each recheck of a key that still answered 2xx right after a delete that looked successful (the site's own
  * propagation or cache lag). Total 26 s. Only used by the helper; tests may pass their own. */
 export const RECHECK_DELAYS_MS: readonly number[] = [3000, 8000, 15000];
+/** The wait between rechecks after the usual ones, for a recipe with `revoke.checkLag`. */
+export const LAG_STEP_MS = 30000;
+/** The recheck waits for this recipe: RECHECK_DELAYS_MS, then, with `revoke.checkLag` (whole seconds, 30 to 600; since
+ * 1.1.8, Kong Konnect), LAG_STEP_MS waits until that many seconds have passed in all. Anything else: the usual waits. */
+export function recheckDelays(recipe: unknown): number[] {
+  const out = [...RECHECK_DELAYS_MS];
+  const rv = recipe && typeof recipe === "object" ? (recipe as { revoke?: unknown }).revoke : null;
+  const lag = rv && typeof rv === "object" ? (rv as { checkLag?: unknown }).checkLag : null;
+  if (typeof lag !== "number" || !Number.isInteger(lag) || lag < 30 || lag > 600) return out;
+  let total = out.reduce((a, b) => a + b, 0);
+  while (total < lag * 1000) {
+    out.push(LAG_STEP_MS);
+    total += LAG_STEP_MS;
+  }
+  return out;
+}

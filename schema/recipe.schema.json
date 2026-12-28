@@ -516,6 +516,12 @@
               "type": "string",
               "pattern": "^[A-Za-z][A-Za-z ()-]{1,38}$",
               "description": "One-slot revoke (Playwright only, on since 1.1.5): the fixed words of the one row a one-key-per-kind site shows (Healthchecks' API key); used by the finder only after the stored key answers its check 2xx, and always asks once"
+            },
+            "checkLag": {
+              "type": "integer",
+              "minimum": 30,
+              "maximum": 600,
+              "description": "Seconds the site takes to stop accepting a deleted key (since 1.1.8; Kong Konnect): after the delete the helper asks the check again for that long. Nothing is pressed again; a key that still answers 2xx at the end is still a failure"
             }
           }
         },

@@ -474,6 +474,10 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
        not a second drawing of our key.
    13. _A provider popup that closes while read (since 1.1.8, Playwright sign-in)._ The site's own tab decides, as when
        the popup closed between looks; nothing is pressed again (Fish Audio).
+   14. _A site that is slow to forget a deleted key (since 1.1.8)._ A recipe's `revoke.checkLag` (whole seconds, 30 to
+       600) makes the helper ask the proof check again every 30 s for that long after the delete (Kong Konnect answers a
+       deleted token 2xx for about 6 minutes). Only the check repeats; a key that still answers 2xx at the end is still a
+       failure (`key_still_valid`), stores kept. The CLI waits up to 15 minutes for a revoke.
 - **The proof's reason code.** A revoke the helper proved (the immediate check answered 401 after our one press:
   `proof: "check"`; or the request or the reloaded list) carries no stop code from the runner, also when a store copy
   was left behind (`partial`): the runner's "proof-unclear" before the helper's check is not the result.

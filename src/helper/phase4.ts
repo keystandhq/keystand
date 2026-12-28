@@ -67,7 +67,7 @@ import {
   checkNeedsEmail,
   cleanCheckVars,
 } from "./check.ts";
-import { decideProof, RECHECK_DELAYS_MS } from "../playwright/revoke_proof.ts";
+import { decideProof, recheckDelays } from "../playwright/revoke_proof.ts";
 import {
   createRecipe,
   type Driver,
@@ -1655,9 +1655,12 @@ async function revokeOnSiteRun(
         }
       } catch { /* no clear answer */ }
       // a delete waiting on its emailed confirmation still works for now: that is not a lag to wait out
-      if (ck !== true || i >= RECHECK_DELAYS_MS.length || d.emailPending === true) break;
+      // revoke.checkLag (since 1.1.8; Kong Konnect answers a deleted key 2xx for about 6 minutes): the recipe's own
+      // seconds, 30 to 600, stretch the waits (every LAG_STEP_MS after the usual ones); only the check repeats
+      const delays = recheckDelays(recipe);
+      if (ck !== true || i >= delays.length || d.emailPending === true) break;
       rechecked = true;
-      await (h.o.sleep ?? ((ms) => new Promise<void>((done) => setTimeout(done, ms))))(RECHECK_DELAYS_MS[i]);
+      await (h.o.sleep ?? ((ms) => new Promise<void>((done) => setTimeout(done, ms))))(delays[i]);
     }
     if (d.emailPending === true && ck !== false) {
       // The site finishes this delete only after an emailed confirmation (revoke.emailConfirm) and it was not acted on

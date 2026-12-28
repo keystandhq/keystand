@@ -5,6 +5,9 @@
 // printed ever holds a key value.
 // deno-lint-ignore-file no-explicit-any
 import { isRevokeWhy } from "../core/revoke_why.ts";
+/** How long the CLI waits for a revoke: the usual 5 minutes plus the longest recipe `revoke.checkLag` (600 s, since 1.1.8:
+ * the helper asks the check again that long after the delete). */
+const REVOKE_CALL_MS = 300_000 + 600_000;
 import { NOTICE_LINES, noticesOf } from "../core/notices.ts";
 import * as fs from "../core/fs.ts";
 import { dirname, join, resolve } from "../core/path.ts";
@@ -756,7 +759,7 @@ export async function cmdRevoke(
           ? { tty: true }
           : {}),
       },
-      300_000,
+      REVOKE_CALL_MS,
     );
   } catch (x) {
     if (!(x instanceof HelperDown)) throw x;
@@ -795,7 +798,7 @@ export async function cmdRevoke(
           answered_by: answer,
           ...(f["--sure"] ? { sure: true, sure_by: "flag" } : {}),
         },
-        300_000,
+        REVOKE_CALL_MS,
       );
       r = r && typeof r === "object" ? r : {};
     }
@@ -817,7 +820,7 @@ export async function cmdRevoke(
         "POST",
         "/p4/revoke",
         { id: e.id, cwd: Deno.cwd(), yes: true, ...namedProfile(f), sure: true, sure_by: "person" },
-        300_000,
+        REVOKE_CALL_MS,
       );
       r = r && typeof r === "object" ? r : {};
     } else {
@@ -1436,7 +1439,7 @@ function rotator(c: Ctx, fl: Flow, f: Flags, recipes: Obj): Rotator {
           replace: true,
           siteOnly: true,
           approve: false,
-        }, 300_000);
+        }, REVOKE_CALL_MS);
         noteTrace(r);
         if (st === 200 && r && ["ok", "partial"].includes(r.status)) return r;
         return result(r?.status === "needs_human" ? "needs_human" : "error", {
@@ -1480,7 +1483,7 @@ function rotator(c: Ctx, fl: Flow, f: Flags, recipes: Obj): Rotator {
           driver,
           finish: true,
           approve: false,
-        }, 300_000);
+        }, REVOKE_CALL_MS);
         noteTrace(r);
         if (st === 200 && r && ["ok", "partial"].includes(r.status)) return r;
         return result(r?.status === "needs_human" ? "needs_human" : "error", {

@@ -16,7 +16,8 @@ import {
   uniquePart,
 } from "../../src/playwright/revoke_proof.ts";
 import { startHelper } from "../../src/helper/server.ts";
-import { RECHECK_DELAYS_MS } from "../../src/playwright/revoke_proof.ts";
+import { LAG_STEP_MS, RECHECK_DELAYS_MS, recheckDelays } from "../../src/playwright/revoke_proof.ts";
+import { lintV1 } from "../../src/core/recipe/lint_v1.ts";
 import { revokeRoute } from "../../src/helper/phase4.ts";
 import { Flow } from "../../src/helper/flow.ts";
 import { Secret } from "../../src/helper/stores/base.ts";
@@ -454,4 +455,44 @@ Deno.test({
 
 Deno.test("recheck: waits 3, 8, 15 s, 26 s in all", () => {
   assertEquals([...RECHECK_DELAYS_MS], [3000, 8000, 15000]);
+});
+
+Deno.test("recheck (1.1.8): revoke.checkLag stretches the waits to that many seconds, 30 s apart; nothing else does", () => {
+  assertEquals(recheckDelays({}), [...RECHECK_DELAYS_MS]);
+  assertEquals(recheckDelays({ revoke: { checkLag: 20 } }), [...RECHECK_DELAYS_MS]); // under 30: ignored
+  assertEquals(recheckDelays({ revoke: { checkLag: 900 } }), [...RECHECK_DELAYS_MS]); // over 600: ignored
+  assertEquals(recheckDelays({ revoke: { checkLag: "420" } }), [...RECHECK_DELAYS_MS]);
+  const d = recheckDelays({ revoke: { checkLag: 420 } });
+  assertEquals(d.slice(0, 3), [...RECHECK_DELAYS_MS]);
+  assert(d.slice(3).every((x) => x === LAG_STEP_MS));
+  const total = d.reduce((a, b) => a + b, 0);
+  assert(total >= 420000 && total < 420000 + LAG_STEP_MS, String(total));
+});
+
+Deno.test("lint (1.1.8): revoke.checkLag is whole seconds 30 to 600, and needs a check", () => {
+  const base = {
+    site: "demo",
+    domains: ["demo.test"],
+    envVar: "DEMO_API_KEY",
+    startUrl: "https://demo.test/keys",
+    keysPage: "https://demo.test/keys",
+    steps: [{ action: "click", selector: null, text: "Create key", mints: true }, {
+      action: "readKey",
+      selector: null,
+    }],
+    check: { url: "https://api.demo.test/me", header: "Authorization", value: "Bearer {key}", method: "GET" },
+    learnedBy: "agent",
+    learnedAt: "2026-12-28T00:00:00Z",
+    verified: { level: "docs-only" },
+  };
+  const errs = (rv: unknown, check = true) => {
+    const r: Record<string, unknown> = { ...base, revoke: rv };
+    if (!check) delete r.check;
+    return lintV1(r, "demo")[0].filter((e: string) => e.includes("checkLag"));
+  };
+  assertEquals(errs({ method: "auto", rowText: "{label}", checkLag: 420 }), []);
+  assert(errs({ method: "auto", rowText: "{label}", checkLag: 10 }).length === 1);
+  assert(errs({ method: "auto", rowText: "{label}", checkLag: 601 }).length === 1);
+  assert(errs({ method: "auto", rowText: "{label}", checkLag: 60.5 }).length === 1);
+  assert(errs({ method: "auto", rowText: "{label}", checkLag: 60 }, false).length === 1);
 });

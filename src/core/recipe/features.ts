@@ -460,6 +460,9 @@ export const UNGATED: string[] = [
   // after the stored key answers its baked check 2xx, and drops whatever the recipe put there otherwise. An engine that
   // doesn't know it finds no row by name, id or mask and refuses or asks, as without the field: nothing is mis-run
   "revoke.slot",
+  // read by the helper's proof check only (since 1.1.8): it asks the check again for that many seconds. An engine that
+  // doesn't know it asks for 26 s and calls a key that still answers 2xx a failure, as before: nothing is mis-run
+  "revoke.checkLag",
   // read by the Playwright runner at the mint and filled into the check by the helper; an extension is given the URL,
   // value and headers already resolved, so no engine reads it
   "check.vars",
