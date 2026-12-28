@@ -177,6 +177,8 @@ const MOCK_GAPS = {
     "the create opener is a bare 'Create' (anchored textRe ^\\W*create\\W*$) inside the settings dialog the 'Settings & Members' button opens; the mock draws no such dialog, so step 1 finds nothing; the recipe was run on app.typebot.com (rehearsed 2026-12-27 on 1.1.6: minted once, check valid, revoked proof request)",
   openstatus:
     "the same textRe grammar as cap's mint ((create|generate)( a| new| api| ...)*( key| token)?): the mock's textFor turns it into words no button carries; the recipe was run on openstatus.dev (rehearsed 2026-12-27 on 1.1.5: minted once, check valid, revoked proof check)",
+  "fish-audio":
+    "the mint is a bare 'Create' (anchored textRe ^\\W*create\\W*$) inside a dialog of 12+ buttons; the mock's textFor sends the dialog-less match nowhere, so step 2 finds nothing; the recipe was run on fish.audio (rehearsed 2026-12-28 on 1.1.7: minted once, check valid, revoked proof check)",
   weaviate:
     "the mint is step 1 ('+ New key'), but the key only appears after the later 'Create key' click, which the mock's dialog-less text match sends to step 1's button",
 };
