@@ -972,7 +972,7 @@ function signInPage(arg) {
     }
     for (const p of SSO_ALL) {
       const name = p === "microsoft" ? "(microsoft|azure|outlook)" : p;
-      if (new RegExp(`^((((continue|sign ?in|log ?in|login|sign ?up|signup|register|connect|authenticate|join) )?(with|using|via)|use) )?${name}( account)?$`, "i").test(ssoLabel(b))) return p;
+      if (new RegExp(`^(((((continue|sign ?in|log ?in|login|sign ?up|signup|register|connect|authenticate|join) )?(with|using|via)|use) )?${name}( account)?|${name} (log ?in|login|sign ?in|signin|sign ?up|signup))$`, "i").test(ssoLabel(b))) return p;
     }
     // A provider link drawn as its logo alone (ImageRouter): Google's by its address or its picture, never another's.
     if (googleLogoLink(b)) return "google";
@@ -2064,12 +2064,12 @@ function signInPage(arg) {
       if (go.length === 1 && (fieldStop || reqBox || choice) && pol.sign_up) return stop("terms", "signup-form");
     }
   }
-  // (a) provider SSO
+  // (a) provider SSO. The name may also come first, then the verb: "GOOGLE LOGIN" (Tolgee, 1.1.9).
   if (ageGate) return ageGate();
   if (allow("sso") && !tried.sso && (a.providers || []).length) {
     for (const p of a.providers) {
       const name = p === "microsoft" ? "(microsoft|azure|outlook)" : p;
-      const re = new RegExp(`^((((continue|sign ?in|log ?in|login|sign ?up|signup|register|connect|authenticate|join) )?(with|using|via)|use) )?${name}( account)?$`, "i");
+      const re = new RegExp(`^(((((continue|sign ?in|log ?in|login|sign ?up|signup|register|connect|authenticate|join) )?(with|using|via)|use) )?${name}( account)?|${name} (log ?in|login|sign ?in|signin|sign ?up|signup))$`, "i");
       const named0 = ssoCandidates().filter((b) => !chrome_(b) && (re.test(ssoLabel(b)) || (wordless(b) && ssoOf(b) === p)
         || (bareOk && bareCtl(b) && bareNames(b).some((t) => re.test(t)))) && (() => {
         if (b.tagName !== "A" || !b.hasAttribute("href")) return true;

@@ -478,6 +478,10 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
        600) makes the helper ask the proof check again every 30 s for that long after the delete (Kong Konnect answers a
        deleted token 2xx for about 6 minutes). Only the check repeats; a key that still answers 2xx at the end is still a
        failure (`key_still_valid`), stores kept. The CLI waits up to 15 minutes for a revoke.
+   15. _A chat widget's note over the control we press (since 1.1.9, `CHAT_NOTES`)._ Before each revoke press, Intercom's
+       notification frames (an iframe whose name starts `intercom-notification`) are hidden in our own tab by style
+       (visibility hidden, pointer-events none). Nothing inside them is pressed, read or answered; the launcher and the
+       messenger are left as they are. Kong Konnect: a new account's welcome note lay over the row menu's Delete.
 - **The proof's reason code.** A revoke the helper proved (the immediate check answered 401 after our one press:
   `proof: "check"`; or the request or the reloaded list) carries no stop code from the runner, also when a store copy
   was left behind (`partial`): the runner's "proof-unclear" before the helper's check is not the result.

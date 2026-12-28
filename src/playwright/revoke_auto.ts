@@ -30,6 +30,7 @@ import { COLUMNS_RE, isEmptyMessage, keyCount, type PageRow, readRows } from "./
 import { declineBanners, type LayerPage } from "./layers.ts";
 import { rowStable } from "./rows.ts";
 import { navFlag } from "./nav_flags.ts";
+import { type ChatClosePage, hideChatNotes } from "./chat_close.ts";
 
 // The facts of a `row-not-pinned` stop (fixed words and counts): kept for reading in a debugger, written nowhere. The product
 // writes no file beside itself (the navmodel dev switch that logged these was removed in 1.1.5).
@@ -193,6 +194,8 @@ export async function revokeAuto(
   const press = async (sel: string): Promise<boolean> => {
     const target = loc(sel);
     if (await target.count().catch(() => 0) !== 1) return false;
+    // CHAT_NOTES: Intercom's welcome note is hidden (style only) so it cannot lie over the control we press
+    if (navFlag("CHAT_NOTES")) await hideChatNotes(page as unknown as ChatClosePage);
     armed = true;
     presses++;
     if (!pressedAt) pressedAt = Date.now();

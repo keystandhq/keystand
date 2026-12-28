@@ -2193,3 +2193,22 @@ test("Neuralwatt: the finish press needs sign_up + accept_terms and this run's p
   assert.ok(!tos.res.finish, JSON.stringify(tos.res));
   assert.strictEqual(tos.doc.getElementById("news").checked, false);
 });
+
+// Tolgee (1.1.9): the provider's name first, then the verb, in capitals ("GOOGLE LOGIN"), beside a password form, an
+// "SSO LOGIN" and a passkey button. Google's button is the one pressed; the password form and the passkey are left alone.
+test("SSO: a provider button named first, then the verb (GOOGLE LOGIN), is pressed before the password form stops", () => {
+  const tolgee = ["body", ["h1", "Login"],
+    ["form", ["input", { type: "email", name: "username" }], ["input", { type: "password", name: "password" }],
+      ["button", { id: "login", type: "submit" }, "LOGIN"]],
+    ["button", { id: "passkey" }, "SIGN IN WITH A PASSKEY"], ["a", { id: "sso", href: "/sso" }, "SSO LOGIN"],
+    ["a", { id: "github", href: "/oauth2/github" }, "GITHUB LOGIN"], ["a", { id: "google", href: "/oauth2/google" }, "GOOGLE LOGIN"]];
+  const r = run(tolgee, "https://app.example.com/login");
+  assert.deepStrictEqual(r.clicks, ["google"]);
+  assert.strictEqual(r.res.provider, "google");
+  // GitHub only: its own "GITHUB LOGIN"
+  assert.deepStrictEqual(run(tolgee, "https://app.example.com/login", { providers: ["github"] }).clicks, ["github"]);
+  // the verb alone, or the name inside a sentence, is no provider button
+  const not = ["body", ["h1", "Login"], ["form", ["input", { type: "password", name: "password" }]],
+    ["button", { id: "x" }, "Google login help"], ["button", { id: "y" }, "LOGIN"]];
+  assert.deepStrictEqual(run(not, "https://app.example.com/login").clicks, []);
+});

@@ -258,22 +258,41 @@ Deno.test("pressedProvider: this run's own provider press, in the page or as a r
 // notte, 2026-12-22: console.notte.cc/signin's buttons read "Use Google", "Use GitHub" (no "with"); sign-in stopped
 // no-route. "Use <provider>" is a provider button in every matcher; "Use Google Drive" and the like are not.
 Deno.test('"Use Google": a provider sign-in button in the extension routine, the Playwright matchers and offersProvider', async () => {
-  const yes = ["Use Google", "use google", "Use Google account", "Continue with Google", "Sign in with Google"];
-  const no = ["Use Google Drive", "Use Google to deploy", "Used Google", "Use", "Reuse Google"];
+  // Tolgee, 2026-12-28 (1.1.9): "GOOGLE LOGIN", the provider's name first, then the verb
+  const yes = [
+    "Use Google",
+    "use google",
+    "Use Google account",
+    "Continue with Google",
+    "Sign in with Google",
+    "GOOGLE LOGIN",
+    "Google sign in",
+  ];
+  const no = [
+    "Use Google Drive",
+    "Use Google to deploy",
+    "Used Google",
+    "Use",
+    "Reuse Google",
+    "LOGIN",
+    "SSO LOGIN",
+  ];
+  // the in-page label rules only (offersProvider is a looser "the page offers it" signal and never presses)
+  const noLabel = [...no, "Google login help"];
   // the in-page label rule, each copy as written (extension/signin.js twice, tools/pw_signin.ts's bare-control finder)
   const sources = [
     ...((await Deno.readTextFile(new URL("../../extension/signin.js", import.meta.url))).match(
-      /new RegExp\(`(\^\(\(\(\(continue[^`]*)`/g,
+      /new RegExp\(`(\^\(+continue[^`]*)`/g,
     ) ?? []),
     ...((await Deno.readTextFile(new URL("../../tools/pw_signin.ts", import.meta.url))).match(
-      /`(\^\(\(\(\(continue[^`]*)`/g,
+      /`(\^\(+continue[^`]*)`/g,
     ) ?? []),
   ].map((m) => m.replace(/^new RegExp\(/, "").slice(1, -1));
   assertEquals(sources.length, 3, "two copies in signin.js, one in pw_signin.ts");
   for (const src of sources) {
-    const re = new RegExp(src.replace("${name}", "google"), "i");
+    const re = new RegExp(src.replaceAll("${name}", "google"), "i");
     for (const n of yes) assertEquals(re.test(n), true, `${n}: ${src}`);
-    for (const n of no) assertEquals(re.test(n), false, `${n}: ${src}`);
+    for (const n of noLabel) assertEquals(re.test(n), false, `${n}: ${src}`);
   }
   for (const n of yes) assertEquals(offersProvider([c(n)], G), true, n);
   for (const n of no) assertEquals(offersProvider([c(n)], G), false, n);

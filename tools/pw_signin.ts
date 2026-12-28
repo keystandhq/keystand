@@ -274,7 +274,7 @@ export function tagBareProvider(arg: { providers: string[] }): { n: number; prov
     if (!/^[a-z]+$/.test(p)) continue;
     const name = p === "microsoft" ? "(microsoft|azure|outlook)" : p;
     const re = new RegExp(
-      `^((((continue|sign ?in|log ?in|login|sign ?up|signup|register) )?(with|using|via)|use) )?${name}( account)?$`,
+      `^(((((continue|sign ?in|log ?in|login|sign ?up|signup|register) )?(with|using|via)|use) )?${name}( account)?|${name} (log ?in|login|sign ?in|signin|sign ?up|signup))$`,
       "i",
     );
     const hits = cands.filter((e) => names(e).some((t) => re.test(t)));
@@ -298,7 +298,10 @@ export function offersProvider(
   if (!controls?.length || !ps.length) return false;
   const p = `(${ps.join("|")})`;
   const sign = "(continue|sign ?in|sign ?up|log ?in|login|signin|signup|register)";
-  const withIt = new RegExp(`\\b${sign} (with|using|via|through) ${p}\\b|\\b${p}( account)? ${sign}\\b|^use ${p}( account)?$`, "i");
+  const withIt = new RegExp(
+    `\\b${sign} (with|using|via|through) ${p}\\b|\\b${p}( account)? ${sign}\\b|^use ${p}( account)?$`,
+    "i",
+  );
   const bare = new RegExp(`^${p}$`, "i");
   return controls.some((c) => c.name.length <= 60 && (withIt.test(c.name) || (!c.link && bare.test(c.name))));
 }

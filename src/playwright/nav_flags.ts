@@ -20,6 +20,9 @@
 //                  the first + / =. No prefix, no change.
 //   BOX_CELLS also (since 1.1.8): the shared string must be in both leaves' visible TEXT (Tolgee: the name link and
 //                  the Regenerate link both carry our id in their href; they are one row's cells, not two rows).
+//   CHAT_NOTES     (since 1.1.9) revoke: before each press, Intercom's notification frames (iframe name starting
+//                  "intercom-notification") are hidden in our tab (style only); nothing in them is pressed or read
+//                  (Kong Konnect: a new account's welcome message lay over the row menu's Delete).
 // There is no marker file, env var or setting that turns one on or off for a user. Tests switch one off in-process
 // (navFlagsOff) to prove the old stop still holds without it.
 export type NavFlag =
@@ -31,7 +34,8 @@ export type NavFlag =
   | "FIELD_NAME"
   | "BOX_CELLS"
   | "DELETE_OVER_REVOKE"
-  | "B64_WHOLE";
+  | "B64_WHOLE"
+  | "CHAT_NOTES";
 
 /** Test seam only: names put here are off in this process. Nothing in src/ writes to it. */
 export const navFlagsOff = new Set<NavFlag>();

@@ -189,3 +189,29 @@ pwTest({
     assert((r.out as { revoked?: boolean }).revoked === true, JSON.stringify(r.out));
   },
 });
+
+// CHAT_NOTES (on since 1.1.9): Kong on a new account, Intercom's welcome note frame lies over the controls we press. On,
+// the note frame is hidden (style only) before each press and our row is deleted once; off, the press times out on the
+// frame and nothing is deleted.
+const NOTE = `<iframe name="intercom-notification-stack-frame" title="Intercom notifications message"
+ style="position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:2147483000;border:0;background:#fff"></iframe>`;
+
+pwTest({
+  name: "chat-notes sim: on (the product) Intercom's note over Kong's menu is hidden, our row deleted once",
+  ignore: !HAVE,
+  async fn() {
+    const r = await run({ html: (d) => kong(d, "") + NOTE, name: NAME });
+    assertEquals([r.deletes, r.revokes], [1, 0], JSON.stringify(r.out));
+    assert((r.out as { revoked?: boolean }).revoked === true, JSON.stringify(r.out));
+  },
+});
+
+pwTest({
+  name: "chat-notes sim: switched off, the press lands on the note frame: nothing deleted",
+  ignore: !HAVE,
+  async fn() {
+    const r = await run({ off: "CHAT_NOTES", html: (d) => kong(d, "") + NOTE, name: NAME });
+    assertEquals([r.deletes, r.revokes], [0, 0], JSON.stringify(r.out));
+    assert(!(r.out as { revoked?: boolean }).revoked, JSON.stringify(r.out));
+  },
+});
