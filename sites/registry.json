@@ -2610,6 +2610,27 @@
         "https://you.com/llms.txt (the docs name https://ydc-index.io/v1/search as the API host)",
         "recipes/youcom.json (keystand-recipes fix-handoff-1222; key made in a 1.1.2 rehearsal, revoke unverified)"
       ]
+    },
+    "fish-audio": {
+      "domains": [
+        "fish.audio"
+      ],
+      "reviewed": "2026-12-27",
+      "evidence": [
+        "https://docs.fish.audio/developer-guide/getting-started/api-key.md",
+        "https://docs.fish.audio/api-reference/endpoint/apikey/get-self-api-key.md",
+        "navmodel S5 loop 8 reach trace (dev branch navmodel-engine only)"
+      ]
+    },
+    "kong-konnect": {
+      "domains": [
+        "konghq.com"
+      ],
+      "reviewed": "2026-12-27",
+      "evidence": [
+        "https://developer.konghq.com/konnect-api.md",
+        "navmodel S5 loop 8 reach trace (dev branch navmodel-engine only)"
+      ]
     }
   }
 }

@@ -35,6 +35,8 @@ export const CHECK_HOSTS_AHEAD: Readonly<Record<string, string>> = {
   goldrush: "api.covalenthq.com", // keystand-recipes fix-handoff-1222 (a0af088)
   notte: "api.notte.cc", // the 2026-12-22 handoff copy (not on a recipes branch yet)
   nscale: "inference.api.nscale.com", // keystand-recipes fix-handoff-1222 (a0af088)
+  "fish-audio": "api.fish.audio", // navigator S5 loop 8 draft (not on a recipes branch yet)
+  "kong-konnect": "global.api.konghq.com", // navigator S5 loop 8 draft (not on a recipes branch yet)
 };
 
 /** The host of every first-party recipe's check.url (tests/deno/helper_test.ts fails when recipes/ drifts), plus
@@ -127,6 +129,8 @@ export const CHECK_HOSTS: readonly string[] = [
   "cap.so", // cap (published 2026-12-27): check host /api/v1/auth/status, from its CLI source
   "app.typebot.com", // navigator (S5) site: loop 6 Typebot check host (/api/v1/workspaces), from its API docs
   "kan.bn", // navigator (S5) site: loop 6 Kan check host (/api/v1/users/me), from its API docs
+  "api.fish.audio", // navigator (S5) site: loop 8 Fish Audio check host (/apikey/self), from its API docs
+  "global.api.konghq.com", // navigator (S5) site: loop 8 Kong Konnect check host (/v3/users/me), from its API docs
   "api.novita.ai",
   "agents.lumalabs.ai",
   "uptime.betterstack.com",

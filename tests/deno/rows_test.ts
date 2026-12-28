@@ -64,6 +64,10 @@ Deno.test("rows: mask_fits / visible_random / site_id / match_rows / gone agree 
         return provenGone(a[0], a[1], a[2], a[3]);
     }
   });
+  // one deliberate departure from the Python build (2026-12-27, Kong Konnect): a list whose rows carry no site id at
+  // all (rowsOpenAI[1] has only a UI-state attribute) never proves our key gone; Python said gone
+  assertEquals((py as unknown[])[19], true, "the frozen answer this departs from");
+  (py as unknown[])[19] = false;
   assertEquals(ts, py);
   assertEquals(ts[12], [rowsOpenAI[0], ["mask+label", "strong"]], "the OpenAI case: short tail + own label");
   assertEquals(ts[7], "rowfake01", "UI-state attributes are never an id");

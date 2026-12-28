@@ -454,6 +454,16 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
      risky area; anything more (an invite, a member's row, billing) and every selector still refuse.
   7. _Field names (sign-in snapshot)._ A text field the aria tree gives no name takes the DOM field's own words and type
      at the same place, only when the two field counts agree.
+  8. _Name and mask in one box (since 1.1.7), method auto only._ On a list drawn as plain boxes, our name and our mask
+     in two cells of one box are one row: the climb to the row's box stops only at a second place showing the SAME
+     string (our key drawn twice: a tie or the whole list), never at the cell beside it. The finder still picks the row.
+  9. _Plain Delete over Revoke (since 1.1.7), method auto only._ When OUR one row's control opens a menu (even one drawn
+     as a dialog, with no field, box or cancel) of items like Edit / Revoke / Delete, the one item named plain "Delete"
+     (or "Delete token/key") beside items that only say "Revoke" is pressed once, then the confirm it opens is read as
+     before. Never when that menu holds a bulk item or a regenerate, rotate, roll or reset item; two plain Deletes stop.
+  10. _A missing id never means gone (since 1.1.7)._ `keystand match` marks a key `revoked-on-site` only when the list's
+      rows carry site ids at all, ours is not among them, and no row shows our mask or our name; a list with no ids
+      (Kong Konnect) leaves the key as it was. A row of ours found later puts a wrongly marked key back to active.
 - **The proof's reason code.** A revoke the helper proved (the immediate check answered 401 after our one press:
   `proof: "check"`; or the request or the reloaded list) carries no stop code from the runner, also when a store copy
   was left behind (`partial`): the runner's "proof-unclear" before the helper's check is not the result.

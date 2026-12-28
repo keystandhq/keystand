@@ -589,6 +589,9 @@ async function atPath(path: string, html: string, fn: (page: any, fns: any) => P
   });
 }
 const who = { profile: "jane.doe@example.org", signup: false, policy: ALLOW };
+// the age statement is the person's: ticked only when their recorded consent has it (`age_confirmed`, src/helper/policy.ts;
+// `keystand consent` records it). The tick cases carry it; without it ageGate stops with age-statement (extension/signin.js).
+const whoAge = { ...who, policy: { ...ALLOW, age_confirmed: true } };
 const domains = ["demo.test"];
 
 pwTest({
@@ -601,7 +604,7 @@ pwTest({
         (window as any).clicked = [];
         document.addEventListener("change", (e) => (window as any).clicked.push((e.target as any).id), true);
       });
-      const steps = await ageGateSteps(page, domains, fns, who);
+      const steps = await ageGateSteps(page, domains, fns, whoAge);
       assertEquals(steps[0], "site -> terms/clicked (age 18+)", JSON.stringify(steps));
       // deno-lint-ignore no-explicit-any
       const touched: string[] = await page.evaluate(() => (window as any).clicked);
@@ -617,7 +620,7 @@ pwTest({
     const html = `<!doctype html><title>t</title><h1>Before you start</h1>
       <button onclick="this.remove()">I am 18 or over</button><button onclick="window.no = 1">I am under 18</button>`;
     await atPath("/signup", html, async (page, fns) => {
-      assertEquals(await ageGateSteps(page, domains, fns, who), ["site -> terms/clicked (age 18+)"]);
+      assertEquals(await ageGateSteps(page, domains, fns, whoAge), ["site -> terms/clicked (age 18+)"]);
       assertEquals(await page.evaluate(() => (window as unknown as { no?: number }).no ?? 0), 0);
     });
   },
@@ -638,7 +641,14 @@ pwTest({
         [],
       );
     await atPath("/app/onboarding", agePage(AGE_BOX), async (page, fns) => {
-      for (const policy of [{ ...ALLOW, accept_terms: false }, { ...ALLOW, sign_up: false }, DENY_POLICY]) {
+      for (
+        const policy of [
+          { ...ALLOW, age_confirmed: true, accept_terms: false },
+          { ...ALLOW, age_confirmed: true, sign_up: false },
+          { ...ALLOW, age_confirmed: false },
+          DENY_POLICY,
+        ]
+      ) {
         assertEquals(await ageGateSteps(page, domains, fns, { ...who, policy }), []);
       }
       await untouched(page);
@@ -651,18 +661,18 @@ pwTest({
       ]
     ) {
       await atPath("/app/onboarding", agePage(AGE_BOX + dob), async (page, fns) => {
-        assertEquals(await ageGateSteps(page, domains, fns, who), [], dob);
+        assertEquals(await ageGateSteps(page, domains, fns, whoAge), [], dob);
         await untouched(page);
       });
     }
     // only the marketing box mentions 18
     await atPath("/app/onboarding", agePage(""), async (page, fns) => {
-      assertEquals(await ageGateSteps(page, domains, fns, who), []);
+      assertEquals(await ageGateSteps(page, domains, fns, whoAge), []);
       await untouched(page);
     });
     // the same box in the product, not a sign-up
     await atPath("/app/settings", agePage(AGE_BOX), async (page, fns) => {
-      assertEquals(await ageGateSteps(page, domains, fns, who), []);
+      assertEquals(await ageGateSteps(page, domains, fns, whoAge), []);
       await untouched(page);
     });
   },
@@ -680,7 +690,7 @@ pwTest({
       ${box("age", AGE_LABEL)}${box("mk", "I want to receive updates, special offers, and promotional emails")}
       <button type=button onclick="window.went = 1">Continue</button>`;
     await atPath("/app/onboarding", html, async (page, fns) => {
-      const steps = await ageGateSteps(page, domains, fns, who);
+      const steps = await ageGateSteps(page, domains, fns, whoAge);
       assertEquals(steps[0], "site -> terms/clicked (age 18+)", JSON.stringify(steps));
       assertEquals(await page.locator("#age").getAttribute("aria-checked"), "true");
       assertEquals(await page.locator("#mk").getAttribute("aria-checked"), "false");

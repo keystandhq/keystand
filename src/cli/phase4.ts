@@ -648,6 +648,18 @@ export async function cmdRevoke(
     return emit(c, res, asJson);
   };
   const entries = await withFlow(c, (fl) => fl.ledger.load());
+  // a pending row (an interrupted mint): Keystand never stored its key; explained, nothing runs (labels.pendingAnswer)
+  const pend = labels.pendingRow(entries, ref);
+  if (pend) {
+    const pa = labels.pendingAnswer(entries, pend, "revoke");
+    return out("needs_human", {
+      entry: pend,
+      reason: pa.reason,
+      error: pa.error,
+      human: human(pa.human.say, pa.human.run),
+      ...(pa.candidates.length ? { candidates: pa.candidates } : {}),
+    });
+  }
   const [e, why, hits] = where.resolve(entries, ref);
   if (!e) {
     if (hits.length > 1) {
@@ -1170,9 +1182,15 @@ export async function cmdPerms(c: Ctx, pos: string[], f: Flags, m: Multi): Promi
 }
 
 // ---------------------------------------------------------------- stores
+/** How many store CLIs are probed at once. All of them at once (30-odd CLIs, several heavy Node ones) starved each
+ * other on a slow Mac until a probe hit its own timeout and a logged-in store read "not logged in (timeout)" (diff4
+ * `stores --json`, fly's 15 s `auth whoami`, 1.1.5 and 1.1.6 gates). */
+export const STORE_PROBES_AT_ONCE = 6;
+
 export async function storeStatuses(fl: Flow, names?: string[]): Promise<[any, StoreStatus][]> {
   const list = names ?? Object.keys(STORES);
-  return await Promise.all(list.map(async (n): Promise<[any, StoreStatus]> => {
+  const out: [any, StoreStatus][] = new Array(list.length);
+  const probe = async (n: string): Promise<[any, StoreStatus]> => {
     const cls = STORES[n];
     try {
       const opts = fl.cfg.storeOpts(n);
@@ -1180,7 +1198,16 @@ export async function storeStatuses(fl: Flow, names?: string[]): Promise<[any, S
     } catch (x) {
       return [cls, new StoreStatus(false, false, `probe failed (${(x as Error)?.constructor?.name ?? "Error"})`)];
     }
-  }));
+  };
+  let next = 0;
+  const worker = async () => {
+    while (next < list.length) {
+      const i = next++;
+      out[i] = await probe(list[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(STORE_PROBES_AT_ONCE, list.length) }, worker));
+  return out;
 }
 
 export async function cmdStores(c: Ctx, f: Flags): Promise<number> {

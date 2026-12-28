@@ -320,6 +320,113 @@ fakeTest(
   },
 );
 
+// ---------- a missing id never means gone (Kong Konnect, 2026-12-27: a live key marked revoked-on-site)
+for (
+  const [name, rows, status] of [
+    ["rows that carry no ids, one with our name and mask: found, active", [
+      { display: "fakeA0f…A0fa", text: "Kong-ours-q7x2 fakeA0f…A0fa Never", ids: [], textIds: [] },
+      { display: null, text: "older token", ids: ["data-state=closed"], textIds: [] },
+    ], "active"],
+    ["rows that carry no ids, none ours: nothing proves gone, active", [
+      { display: null, text: "older token", ids: [], textIds: [] },
+    ], "active"],
+    ["rows that carry ids, ours missing, no mask or name of ours: revoked-on-site", [
+      { display: "zz…qq", text: "someone else's", ids: ["data-row-key=other-key-77"], textIds: [] },
+    ], "revoked-on-site"],
+    ["rows that carry ids, ours missing but our name in a row: not gone", [
+      { display: null, text: "Kong-ours-q7x2", ids: ["data-row-key=other-key-77"], textIds: [] },
+    ], "active"],
+  ] as const
+) {
+  fakeTest(`match: ${name}`, async (f) => {
+    const s = await setup(f.home);
+    try {
+      await s.get();
+      await s.edit((e) => {
+        e.label = "Kong-ours-q7x2";
+        e.siteRecord = { siteKeyId: "id-of-ours", confidence: "certain", display: null };
+      });
+      const id = (await s.rows())[0].id;
+      s.setRows(structuredClone(rows) as any);
+      const [code] = await matchRoute(s.h, { id });
+      assertEquals(code, 200);
+      assertEquals((await s.rows())[0].status, status);
+    } finally {
+      await s.h.stop();
+    }
+  });
+}
+
+fakeTest("match: a key wrongly marked revoked-on-site comes back active when its row is found", async (f) => {
+  const s = await setup(f.home);
+  try {
+    await s.get();
+    await s.edit((e) => {
+      e.label = "Kong-ours-q7x2";
+      e.status = "revoked-on-site";
+      e.siteRecord = { siteKeyId: "id-of-ours", confidence: "certain", display: null };
+    });
+    const id = (await s.rows())[0].id;
+    s.setRows([{ display: "fakeA0f…A0fa", text: "Kong-ours-q7x2 fakeA0f…A0fa Never", ids: [], textIds: [] }]);
+    const [code, body] = await matchRoute(s.h, { id });
+    assertEquals(code, 200, JSON.stringify(body));
+    assertEquals((await s.rows())[0].status, "active");
+  } finally {
+    await s.h.stop();
+  }
+});
+
+// ---------- a pending row (an interrupted mint): revoke and match explain, nothing runs
+fakeTest(
+  "revoke and match: a pending- id is explained (no stored key), nothing runs, the row is untouched",
+  async (f) => {
+    const s = await setup(f.home);
+    try {
+      await s.get();
+      await s.edit((e) => {
+        e.id = "pending-1a2b3c4d";
+        e.status = "pending";
+        e.label = "ks-ours-pend1";
+        e.pointers = [];
+      });
+      const n = s.jobs.length;
+      const [code, body] = await revokeWith(s.h, { id: "pending-1a2b3c4d", driver: "agent", cwd: s.proj }, true);
+      assertEquals([code, body.status, body.reason, s.jobs.length], [200, "needs_human", "pending_row", n]);
+      assert(String(body.error).includes("ks-ours-pend1") && String(body.error).includes("forget"), body.error);
+      const [mc, mb] = await matchRoute(s.h, { id: "pending-1a2b3c4d" });
+      assertEquals([mc, mb.kind, s.jobs.length], [409, "pending_row", n]);
+      const row = (await s.rows())[0];
+      assertEquals([row.id, row.status], ["pending-1a2b3c4d", "pending"]);
+    } finally {
+      await s.h.stop();
+    }
+  },
+);
+
+Deno.test("pendingAnswer: a pending row whose name is on one live key of the site points at that key", async () => {
+  const { pendingAnswer, pendingRow } = await import("../../src/core/labels.ts");
+  const es = [
+    {
+      id: "pending-1a2b3c4d",
+      site: "groq",
+      status: "pending",
+      label: "ks-ours-pend2",
+      createdAt: "2026-12-27T10:00:00Z",
+    },
+    { id: "abcdef123456", site: "groq", status: "active", label: "ks-ours-pend2" },
+    { id: "pending-9a9b9c9d", site: "groq", status: "revoked", label: "x" },
+  ];
+  assertEquals(pendingRow(es, "pending-1a2b3c4d"), es[0]);
+  assertEquals(pendingRow(es, "pending-9a9b9c9d"), null, "only a row still pending");
+  assertEquals(pendingRow(es, "abcdef123456"), null);
+  const a = pendingAnswer(es, es[0], "revoke");
+  assertEquals(a.human.run, "keystand revoke abcdef123456 --yes");
+  assertEquals(a.candidates.length, 1);
+  const b = pendingAnswer([es[0]], es[0], "match");
+  assertEquals(b.human.run, "keystand forget pending-1a2b3c4d --yes");
+  assert(b.error.includes("ks-ours-pend2") && b.error.includes("Nothing was changed"), b.error);
+});
+
 fakeTest(
   "revoke: an older record with no Chrome is refused without --profile and runs in the named one with it",
   async (f) => {

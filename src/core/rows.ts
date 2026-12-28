@@ -93,12 +93,22 @@ export function matchRows(
   return [null, fits.length ? [`mask-fits-${fits.length}-rows`, "ambiguous"] : ["mask-fits-none", "none"]];
 }
 
-/** "Gone" needs two proofs: the stored site id is missing AND no row still shows our masked key. False also when
- * the page listed no rows at all (a half-drawn table proves nothing). */
-export function provenGone(rows: Row[], knownId: string, display: string | null, key: string): boolean {
+/** "Gone" needs two proofs: the stored site id is missing AND no row still shows our masked key (or our name). False
+ * also when the page listed no rows at all (a half-drawn table proves nothing), and when no row carries a site id at
+ * all: a list that shows no ids cannot show ours missing (Kong Konnect, 2026-12-27: a live key read as gone). A missing
+ * id alone never means gone. */
+export function provenGone(
+  rows: Row[],
+  knownId: string,
+  display: string | null,
+  key: string,
+  label: string | null = null,
+): boolean {
   if (rows.some((x) => siteId(x) === knownId)) return false;
   if (!rows.length) return false;
+  if (!rows.some((x) => siteId(x) !== null)) return false;
   if (display && rows.some((x) => x.display === display)) return false;
+  if (label && rows.some((x) => String(x.text ?? "").includes(label))) return false;
   return !rows.some((x) => x.display && maskFits(x.display, key));
 }
 

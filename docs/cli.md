@@ -203,7 +203,9 @@ keystand check [<id>|<site>] [--json]  # validity via the recipe's check endpoin
                                      # also keys known only from vault facts (readFrom); writes back only invalid -> live
 keystand get|revoke … --dry-run        # keystand.dryrun/1: recipe, profile routing, stores, ledger; no job, nothing done
 keystand skill-md                      # print skills/keystand/SKILL.md
-keystand match <id>                    # find this key's row on the site (mask fit / site key ID / rowText); shows the finder's tools for the best row and what a revoke would do
+keystand match <id>                    # find this key's row on the site (mask fit / site key ID / rowText); shows the finder's tools for the best row and what a revoke would do;
+                                     # marks it revoked-on-site only when the list carries site ids, ours is missing and no row shows
+                                     # our mask or name (a list without ids never proves gone; since 1.1.7)
 keystand match <id> --pick [--json]    # a human at a terminal picks the row (strong, never certain); pre-selects
                                      # the row with the vault's site key id; needed once per key adopted
                                      # from a vault before rotate/revoke (else needs_human, reason confirm_row)
@@ -219,6 +221,10 @@ keystand revoke <id> --yes [--sure] [--json]    # revoke on the site; the row is
                                        # whose own `check` already says dead (invalid, two answers, made 10+ minutes after the mint),
                                        # is closed as revoked with action "closed-dead" (no row was pressed or seen; not a deletion
                                        # claim; matchedBy "dead-check"); unknown or valid never; keystand.result/1
+                                       # a pending-<8 hex> id (an interrupted get): needs_human, reason pending_row, nothing runs:
+                                       # Keystand never stored that key; look on the keys page for the name it chose, delete it
+                                       # there, then `forget <id> --yes` (or revoke the live key of that name it points at);
+                                       # `match` on a pending id says the same (since 1.1.7)
 keystand revoke --site <site> --discovered [--account A] [--json]
                                      # keys Keystand didn't make (decided 2026-12-17): runs `discover <site>` (read-only), lists the
                                      # live found keys (name, the mask as the site shows it, created / last used when

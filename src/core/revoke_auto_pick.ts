@@ -142,12 +142,32 @@ export type ItemPick =
   | { pick: number; names: string[] }
   | { stop: "two-controls" | "menu-item-not-found"; names: string[] };
 
-/** The one delete item of the menu our press opened. A bulk item ("Delete all") is never a candidate. */
+const PLAIN_DELETE = /^delete(?: (?:this )?(?:token|key|api key|access token|personal access token))?$/;
+const PLAIN_REVOKE = /^revoke(?: (?:this )?(?:token|key|api key|access token|personal access token))?$/;
+
+/** Kong Konnect's token menu (S5 loop 8, 2026-12-27) reads Edit / Revoke / Delete: Revoke keeps the row (marked revoked),
+ * Delete removes it. Of the delete-like items of the menu OUR row's control opened, exactly one plain "Delete" beside
+ * items that only say "Revoke" is the pick. Never when the menu holds a bulk item ("Revoke all") or a regenerate-like
+ * one (regenerate, rotate, roll, reset): then two delete-like items stay a stop. -1: no pick. */
+function oneDeleteOverRevoke(read: { kind: Kind; name: string; c: Ctl }[], o: PickOpts): number {
+  const del = read.filter((r) => r.kind === "delete");
+  if (del.length < 2) return -1;
+  if (read.some((r) => r.kind === "bulk" || NOT_DELETE.test(plain(r.name)))) return -1;
+  const said = del.map((r) => plain(withoutOurs(r.name, o.label)));
+  const plainDel = said.flatMap((t, i) => PLAIN_DELETE.test(t) ? [i] : []);
+  if (plainDel.length !== 1) return -1;
+  return said.every((t, i) => i === plainDel[0] || PLAIN_REVOKE.test(t)) ? plainDel[0] : -1;
+}
+
+/** The one delete item of the menu our press opened. A bulk item ("Delete all") is never a candidate. A menu with one
+ * plain Delete and items that only say Revoke picks the Delete (oneDeleteOverRevoke). */
 export function pickMenuItem(items: Ctl[], o: PickOpts = {}): ItemPick {
   const read = items.filter((c) => !c.disabled).map((c) => ({ c, ...classify(c, o) }));
   const names = read.map((r) => r.name);
   const del = read.filter((r) => r.kind === "delete");
   if (del.length === 1) return { pick: del[0].c.i, names };
+  const odr = oneDeleteOverRevoke(read, o);
+  if (odr >= 0) return { pick: del[odr].c.i, names };
   return { stop: del.length ? "two-controls" : "menu-item-not-found", names };
 }
 

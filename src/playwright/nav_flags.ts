@@ -10,9 +10,22 @@
 //   BOX_UP         revoke method auto: the one unticked, labelless "I understand" box of the dialog our press opened is read
 //                  by its nearest ancestor's sentence (no other control inside).
 //   FIELD_NAME     sign-in snapshot: a nameless aria text field takes the DOM field's words at the same place.
+//   BOX_CELLS      (since 1.1.7) revoke method auto, plain-box lists: our name and our mask in two cells of one box are one
+//                  row; only our key drawn twice (the same string in two places) stops the climb.
+//   DELETE_OVER_REVOKE (since 1.1.7) revoke method auto: OUR row's one control opened a menu (even one drawn as a dialog,
+//                  with no field, box or cancel); its one plain "Delete" beside items that only say "Revoke" is pressed
+//                  once. Never with a bulk ("Revoke all") or regenerate-like item in that menu.
 // There is no marker file, env var or setting that turns one on or off for a user. Tests switch one off in-process
 // (navFlagsOff) to prove the old stop still holds without it.
-export type NavFlag = "KEEP_DISABLED" | "REPIN" | "SETTINGS_HUB" | "OPENVIA" | "BOX_UP" | "FIELD_NAME";
+export type NavFlag =
+  | "KEEP_DISABLED"
+  | "REPIN"
+  | "SETTINGS_HUB"
+  | "OPENVIA"
+  | "BOX_UP"
+  | "FIELD_NAME"
+  | "BOX_CELLS"
+  | "DELETE_OVER_REVOKE";
 
 /** Test seam only: names put here are off in this process. Nothing in src/ writes to it. */
 export const navFlagsOff = new Set<NavFlag>();

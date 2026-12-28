@@ -1333,6 +1333,19 @@ var KR6 = (() => {
       names
     };
   }
+  var PLAIN_DELETE = /^delete(?: (?:this )?(?:token|key|api key|access token|personal access token))?$/;
+  var PLAIN_REVOKE = /^revoke(?: (?:this )?(?:token|key|api key|access token|personal access token))?$/;
+  function oneDeleteOverRevoke(read, o) {
+    const del = read.filter((r) => r.kind === "delete");
+    if (del.length < 2) return -1;
+    if (read.some((r) => r.kind === "bulk" || NOT_DELETE.test(plain(r.name)))) return -1;
+    const said = del.map((r) => plain(withoutOurs(r.name, o.label)));
+    const plainDel = said.flatMap((t, i) => PLAIN_DELETE.test(t) ? [
+      i
+    ] : []);
+    if (plainDel.length !== 1) return -1;
+    return said.every((t, i) => i === plainDel[0] || PLAIN_REVOKE.test(t)) ? plainDel[0] : -1;
+  }
   function pickMenuItem(items, o = {}) {
     const read = items.filter((c) => !c.disabled).map((c) => ({
       c,
@@ -1342,6 +1355,11 @@ var KR6 = (() => {
     const del = read.filter((r) => r.kind === "delete");
     if (del.length === 1) return {
       pick: del[0].c.i,
+      names
+    };
+    const odr = oneDeleteOverRevoke(read, o);
+    if (odr >= 0) return {
+      pick: del[odr].c.i,
       names
     };
     return {

@@ -191,6 +191,58 @@ export function resolveId<T extends { id?: unknown }>(entries: T[], ref: unknown
   return [hits[0], null, hits];
 }
 
+/** A pending row named by its whole id (`pending-1a2b3c4d`): an interrupted mint, or one in progress. Null otherwise. */
+export function pendingRow<T extends { id?: unknown; status?: unknown }>(entries: T[], ref: unknown): T | null {
+  if (typeof ref !== "string" || !PENDING_ID_RE.test(ref)) return null;
+  const row = entries.filter((x) => x && typeof x === "object" && x.id === ref);
+  return row.length === 1 && row[0].status === "pending" ? row[0] : null;
+}
+
+/** What `revoke` and `match` answer for a pending row, before anything runs: Keystand never stored a key for it, so
+ * nothing can be checked, found by the key, revoked or proven gone from here. Never a guess at a site row: the person
+ * looks on the keys page for the name decided before the create click, and `forget` drops the row. When a live row of
+ * the same site carries that name (the run was finished later), that row is the one to revoke. */
+export function pendingAnswer(
+  entries: any[],
+  p: { id?: unknown; site?: unknown; label?: unknown; createdAt?: unknown },
+  verb: "revoke" | "match",
+): { error: string; human: { say: string; run: string }; reason: "pending_row"; candidates: any[] } {
+  const id = String(p.id), site = String(p.site ?? "?");
+  const name = typeof p.label === "string" && p.label ? p.label : null;
+  const when = typeof p.createdAt === "string" ? ` (started ${p.createdAt.slice(0, 16).replace("T", " ")})` : "";
+  const twin = name
+    ? entries.filter((x) =>
+      x && typeof x === "object" && x.id !== id && x.site === site && LIVE.includes(x.status) &&
+      (x.label === name || x.siteLabel === name)
+    )
+    : [];
+  if (twin.length === 1) {
+    return {
+      error: `${id} is the pending row of a ${site} get${when}; the key it made is in the ledger as ${twin[0].id}. ` +
+        `Nothing was changed.`,
+      human: {
+        say: `${verb === "revoke" ? "Revoke" : "Match"} the stored key instead`,
+        run: `keystand ${verb} ${twin[0].id}${verb === "revoke" ? " --yes" : ""}`,
+      },
+      reason: "pending_row",
+      candidates: [candidate(twin[0])],
+    };
+  }
+  const look = name ? `a key named ${name}` : "a key made at that time";
+  return {
+    error: `${id} is an interrupted ${site} get${when}: Keystand never stored a key for it, so it can't ${verb} it ` +
+      `(there is nothing to check, find or prove gone). Nothing was changed. The site may still hold ${look}: look on ` +
+      `${site}'s keys page; if it is there, delete it on the site yourself, then drop this row with ` +
+      `keystand forget ${id} --yes. If it is not there, just forget the row.`,
+    human: {
+      say: `Look on ${site}'s keys page for ${look}; delete it there if present, then forget the row`,
+      run: `keystand forget ${id} --yes`,
+    },
+    reason: "pending_row",
+    candidates: [],
+  };
+}
+
 /** [entry, null, hits] for an id / unique id prefix / label; else [null, problem, candidates]. Never "the first". */
 export function resolve<T extends { id?: unknown; label?: unknown; status?: unknown }>(
   entries: T[],

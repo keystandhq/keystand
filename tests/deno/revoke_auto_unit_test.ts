@@ -132,7 +132,23 @@ Deno.test('auto menu: the one delete item; "Delete all" is never it; none or two
     (pickMenuItem([c(0, { text: "Edit" }), c(1, { text: "Rename" })], o) as any).stop,
     "menu-item-not-found",
   );
-  assertEquals((pickMenuItem([c(0, { text: "Delete" }), c(1, { text: "Revoke" })], o) as any).stop, "two-controls");
+  // a plain Delete beside items that only say Revoke is the one (DELETE_OVER_REVOKE, since 1.1.7, Kong Konnect)
+  assertEquals((pickMenuItem([c(0, { text: "Delete" }), c(1, { text: "Revoke" })], o) as any).pick, 0);
+  assertEquals((pickMenuItem([c(0, { text: "Delete key" }), c(1, { text: "Remove" })], o) as any).stop, "two-controls");
+});
+
+Deno.test("auto menu: plain Delete over Revoke, only with no bulk or regenerate item and one plain Delete", () => {
+  const o = { label: NAME };
+  const pick = (...names: string[]) => pickMenuItem(names.map((t, i) => c(i, { text: t })), o) as any;
+  assertEquals(pick("Edit", "Revoke", "Delete").pick, 2, "Kong's token menu");
+  assertEquals(pick("Revoke token", "Delete token").pick, 1);
+  assertEquals(pick("Edit", "Revoke", "Delete", "Revoke all").stop, "two-controls", "a bulk item in the menu");
+  assertEquals(pick("Revoke", "Delete", "Regenerate").stop, "two-controls", "a regenerate item in the menu");
+  assertEquals(pick("Revoke", "Delete", "Roll key").stop, "two-controls", "a roll item in the menu");
+  assertEquals(pick("Delete", "Delete key", "Revoke").stop, "two-controls", "two plain deletes");
+  assertEquals(pick("Delete", "Remove", "Revoke").stop, "two-controls", "a remove beside them");
+  assertEquals(pick("Delete forever", "Revoke").stop, "two-controls", "not a plain delete");
+  assertEquals(pick("Revoke", "Revoke key").stop, "two-controls", "no delete at all");
 });
 
 Deno.test("auto confirm: the one delete-like button; a plain yes only when the layer is about a delete; cancel never", () => {

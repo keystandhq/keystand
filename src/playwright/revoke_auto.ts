@@ -163,6 +163,7 @@ export async function revokeAuto(
           start: rows.length,
           needCtl,
           like: boxLike,
+          ...(navFlag("BOX_CELLS") ? { cells: true } : {}),
         });
         return [...rows, ...boxes.map((text, k) => ({ n: rows.length + k, text, display: null }))];
       } catch (e) {
@@ -469,6 +470,32 @@ export async function revokeAuto(
             item.stop === "menu-item-not-found" && pick.tier === "opener" ? "opener-not-found" : item.stop,
           );
         }
+        if (!await ev1(markBefore, row.n)) {
+          navDbg({ at: "mark-before-item" });
+          return stop("step-failed", "row-not-pinned");
+        }
+        if (!await press(`[data-ks-lay="${item.pick}"]`)) return stop("step-failed", "other");
+        about = true;
+        lay = await settle();
+        if (!onDomain(page.url())) return stop("revoke-refused", "off-domain");
+        if ((answer as string) === "other") return stop("step-failed", "native-prompt");
+        if ((answer as string) === "accepted") confirmed = true;
+      }
+    }
+
+    // DELETE_OVER_REVOKE (on since 1.1.7; Kong Konnect, S5 loop 8): OUR row's one control opened a popover drawn as
+    // role=dialog that is really a menu (no field, no box, no cancel) of Edit / Revoke / Delete. Read as a menu, not as a
+    // confirm: its one plain Delete beside items that only say Revoke is pressed once (pickMenuItem; never with a bulk or
+    // regenerate-like item in it), then what that opens is the confirm below. Each press still once.
+    if (navFlag("DELETE_OVER_REVOKE") && lay.open && !confirmed && pick.tier !== "delete") {
+      const items = await layerControls() as Ctl[];
+      const kinds = items.map((c) => classify(c, opts).kind);
+      const dialogish = lay.fields > 0 || lay.boxes.length > 0 || kinds.includes("cancel");
+      navDbg({ at: "menu-or-confirm", dialog: lay.dialog, fields: lay.fields, boxes: lay.boxes.length, kinds });
+      if (!dialogish && !lay.otherKey && kinds.filter((k) => k === "delete").length > 1) {
+        seenNames = items.map((c) => classify(c, opts).name);
+        const item = pickMenuItem(items, opts);
+        if ("stop" in item) return await notADelete(item.stop);
         if (!await ev1(markBefore, row.n)) {
           navDbg({ at: "mark-before-item" });
           return stop("step-failed", "row-not-pinned");

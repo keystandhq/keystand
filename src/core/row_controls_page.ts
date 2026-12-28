@@ -29,7 +29,9 @@ export interface PageCtl {
  * from that text to the box that is its row, and tags it and the boxes beside it that are built the same way as rows too
  * (data-ks-row, numbered from `start`). The row is the smallest box around our text that holds a control; it grows only
  * while the bigger box is still one row: no heading, no second place where our key is drawn, not much taller. */
-export function addBoxRows(a: { strings: string[]; start: number; needCtl?: boolean; like?: string | null }): string[] {
+export function addBoxRows(
+  a: { strings: string[]; start: number; needCtl?: boolean; like?: string | null; cells?: boolean },
+): string[] {
   const sq = (s: unknown) => String(s ?? "").normalize("NFKC").toLowerCase().replace(/\s+/g, "");
   const want = a.strings.map(sq).filter((s) => s.length >= 4);
   if (!document.body) return [];
@@ -65,7 +67,18 @@ export function addBoxRows(a: { strings: string[]; start: number; needCtl?: bool
       if (!p || p === document.body || p.matches("main, [role=main], form, section, ul, ol, table, tbody")) break;
       if (p.closest(skip) || p.querySelector("[data-ks-row]")) break;
       // a second place where our key is drawn: the bigger box is the list (or two rows of ours: a tie, each its own box)
-      if (leaves.some((l) => l !== leaf && p.contains(l))) break;
+      // with `cells` (BOX_CELLS, on since 1.1.7; Fish Audio: our name and our mask are two cells of ONE row, so the climb
+      // stopped at a box with no control): a second leaf counts only when it shows one of the SAME strings as this leaf
+      // (our key drawn twice: two rows of ours, or the list); a leaf showing only another of our strings is this row's cell
+      const mine = (e: Element) => {
+        const t = said(e);
+        return want.filter((w) => t.includes(w));
+      };
+      if (
+        leaves.some((l) => l !== leaf && p.contains(l) && (!a.cells || mine(l).some((w) => mine(leaf).includes(w))))
+      ) {
+        break;
+      }
       const heading = Array.from(p.querySelectorAll("h1, h2, h3, [role=heading]")).some((h) =>
         vis(h) && !h.contains(leaf) && !leaf.contains(h)
       );

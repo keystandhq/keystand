@@ -132,8 +132,14 @@ Deno.test("matchRows: a mask that fits several rows, or a label alone, is never 
 });
 
 Deno.test("provenGone: needs the id missing and no row still showing our mask; an empty listing proves nothing", () => {
-  const other = [{ display: "sk-...Zz99", text: "prod sk-...Zz99", ids: [] }];
+  const other = [{ display: "sk-...Zz99", text: "prod sk-...Zz99", ids: ["data-row-key=row-zzz999"] }];
   assert(provenGone(other, "row-abc123", "sk-...WxYz", KEY));
+  // a list whose rows carry no ids at all cannot show ours missing (Kong Konnect): never gone
+  assert(!provenGone([{ display: "sk-...Zz99", text: "prod sk-...Zz99", ids: [] }], "row-abc123", "sk-...WxYz", KEY));
+  // our name still in a row: never gone, whatever the ids say
+  assert(
+    !provenGone(other.map((r) => ({ ...r, text: "keyrack-ci " + r.text })), "row-abc123", null, KEY, "keyrack-ci"),
+  );
   assert(!provenGone([], "row-abc123", "sk-...WxYz", KEY));
   assert(!provenGone([{ display: "sk-...WxYz", text: "ci sk-...WxYz", ids: [] }], "", "sk-...WxYz", KEY));
   assert(!provenGone([{ display: null, text: "ci", ids: ["data-row-key=row-abc123"] }], "row-abc123", null, KEY));

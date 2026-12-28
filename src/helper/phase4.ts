@@ -47,7 +47,7 @@ import * as labels from "../core/labels.ts";
 import { InvalidIdent, valid } from "../core/idents.ts";
 import { SITE_KEY_ID_RE } from "../core/facts.ts";
 import { renderScope, scopeMissingError } from "../core/scope.ts";
-import { maskFits, matchRows, nameWhole, siteId } from "../core/rows.ts";
+import { maskFits, matchRows, nameWhole, provenGone, siteId } from "../core/rows.ts";
 import { CONFIRM_TYPE_RE, renderRowText } from "../core/recipe/lint_v1.ts";
 import { human, result } from "../core/result.ts";
 import { Flow, MintFailed, Project, projectRoot } from "./flow.ts";
@@ -1025,6 +1025,22 @@ export async function revokeWith(
   });
   try {
     const entries = await fl.ledger.load();
+    // a pending row (an interrupted mint): no stored key, so nothing to revoke from here; explained, nothing runs
+    const pend = labels.pendingRow(entries, b.id);
+    if (pend) {
+      const pa = labels.pendingAnswer(entries, pend, "revoke");
+      return [200, {
+        ...result("needs_human", {
+          entry: pend,
+          site: pend.site,
+          action: "refused",
+          error: pa.error,
+          human: human(pa.human.say, pa.human.run),
+          candidates: pa.candidates.length ? pa.candidates : null,
+        }),
+        reason: pa.reason,
+      }];
+    }
     const [e, prob, hits] = labels.resolve(entries, String(b.id ?? "-"));
     if (!e) {
       const amb = hits.length > 1;
@@ -1800,7 +1816,13 @@ export async function matchRoute(h: Helper, b: Obj): Promise<Res> {
   const fl = await flowFor(h.o.home, { places: h.o.places, fetchFn: h.o.fetchFn });
   try {
     if (typeof b.cwd === "string") fl.here = await Project.at(fl.cfg, { start: b.cwd }).catch(() => null);
-    const [e, why, hits] = labels.resolveId(await fl.ledger.load(), String(b.id ?? "-"));
+    const all = await fl.ledger.load();
+    const pend = labels.pendingRow(all, b.id);
+    if (pend) {
+      const pa = labels.pendingAnswer(all, pend, "match");
+      return [409, { error: pa.error, kind: pa.reason, human: pa.human, candidates: pa.candidates }];
+    }
+    const [e, why, hits] = labels.resolveId(all, String(b.id ?? "-"));
     if (!e) {
       return [hits.length > 1 ? 409 : 404, {
         error: why ?? "no such id",
@@ -1836,7 +1858,7 @@ export async function matchRoute(h: Helper, b: Obj): Promise<Res> {
         url: listUrl ?? recipe.keysPage,
         domains: Array.isArray(recipe.domains) ? recipe.domains : [],
         ...(keyRegex ? { keyRe: keyRegex } : {}),
-        // never when the ledger pins a site key id: rows read by name carry no ids, and a missing id means "gone" below
+        // never when the ledger pins a site key id: rows read by name carry no ids (a list without ids never proves gone)
         ...(e.siteRecord?.siteKeyId ? {} : rowFindArgs(recipe, labels.siteLabel(e))),
       }, { seconds: 120, profile: pwp.profile, site: e.site, spawn: h.o.pwSpawn })
       : await h.dispatch("keyrows", {
@@ -1859,11 +1881,12 @@ export async function matchRoute(h: Helper, b: Obj): Promise<Res> {
     if (known) {
       row = rows.find((x) => siteId(x as any) === known) ?? null;
       how = row ? ["site-key-id", e.siteRecord.confidence] : ["site-key-id-missing", "gone"];
-      const disp = e.siteRecord?.display;
-      if (
-        !row && (!rows.length || (disp && rows.some((x) => x.display === disp)) ||
-          rows.some((x) => x.display && maskFits(x.display, key)))
-      ) known = null;
+      // a missing id alone never means gone (src/core/rows.ts provenGone): the list must carry site ids at all (Kong
+      // Konnect's rows carry none: its live key was read as gone, 2026-12-27), show no row with our mask or our name;
+      // otherwise our name and mask decide, as for a key with no id
+      if (!row && !provenGone(rows as any, known, e.siteRecord?.display ?? null, key, labels.siteLabel(e))) {
+        known = null;
+      }
     }
     if (!known) {
       const name = labels.siteLabel(e);
@@ -1899,6 +1922,8 @@ export async function matchRoute(h: Helper, b: Obj): Promise<Res> {
       if (listUrl) rec.listUrl = listUrl;
       await fl.ledger.update(e.id, (x) => {
         x.siteRecord = rec;
+        // our row is on the site: an earlier "revoked-on-site" (only match writes it) was wrong, the key is active again
+        if (x.status === "revoked-on-site") x.status = "active";
       });
     } else if (how[1] === "gone") {
       // a record that doesn't say which Chrome made it, read in one of several: a list without the row proves nothing
