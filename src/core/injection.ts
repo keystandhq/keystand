@@ -21,6 +21,12 @@ import { DESTRUCTIVE_RE, DOTTED_KEY_SOURCE, DRIVE_DESTRUCTIVE_RE, KEY_SOURCE } f
 import { fillProblem } from "./fillrules.ts";
 import { hostOf, sensitiveHost } from "./sensitive.ts";
 import { extrasOf, isStep } from "./recipe/names.ts";
+import { navFlag } from "../playwright/nav_flags.ts";
+
+/** The lint's one exception (SETTINGS_HUB, on since 1.1.5; src/core/recipe/lint_v1.ts): a label that is EXACTLY
+ * "Settings & Members" / "Settings and Members" is no risky area. Anything more (an invite, billing) still is. */
+const SETTINGS_HUB = /^\s*settings\s*(?:&|and)\s*members\s*$/iu;
+const hubOnly = (t: string) => SETTINGS_HUB.test(t) && navFlag("SETTINGS_HUB");
 
 type Obj = Record<string, unknown>;
 const isObj = (x: unknown): x is Obj => !!x && typeof x === "object" && !Array.isArray(x);
@@ -633,7 +639,7 @@ export function learnStepProblem(purpose: Purpose, el: ElementInfo, ctx: LearnCt
     for (const l of labels) {
       const d = l.match(DESTRUCTIVE_RE) || l.match(DRIVE_DESTRUCTIVE_RE);
       if (d) return { block: `${purpose}: destructive wording ('${short(l, 40)}')`, notes };
-      const r = l.match(RISKY_RE);
+      const r = hubOnly(l) ? null : l.match(RISKY_RE);
       if (r) return { block: `${purpose}: risky area ('${r[0]}': members, billing, webhooks, ownership...)`, notes };
       const s = l.match(SESSION_RE);
       if (s) return { block: `${purpose}: '${s[0]}' is never part of a key flow`, notes };
@@ -964,7 +970,8 @@ export function scoreRecipe(recipe: unknown, ctx: ScoreCtx = {}): RiskReport {
     if (l.revoke) continue;
     const raw = l.value, c = canon(raw);
     const rawD = DESTRUCTIVE_RE.test(raw), fdD = DESTRUCTIVE_RE.test(c.text);
-    const rawR = RISKY_RE.test(raw), fdR = RISKY_RE.test(c.text);
+    const hub = hubOnly(raw) && hubOnly(c.text);
+    const rawR = !hub && RISKY_RE.test(raw), fdR = !hub && RISKY_RE.test(c.text);
     if (fdD) {
       add(
         "high",

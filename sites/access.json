@@ -6168,6 +6168,46 @@
           "result": "Keystand (1.0.65 rehearsal, local recipe) signed up with Google, made an API key (identity federation panel: Continue with an API key) and deleted it"
         }
       ]
+    },
+    "fish-audio": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Not yet proven by a Keystand run: no published recipe yet."
+      ],
+      "checked": [
+        {
+          "by": "docs",
+          "date": "2026-12-27",
+          "result": "navigator dev run (Google sign-up) made a key, checked it and revoked it on a local draft recipe; no published recipe"
+        }
+      ]
+    },
+    "kong-konnect": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Not yet proven by a Keystand run: no published recipe yet."
+      ],
+      "checked": [
+        {
+          "by": "docs",
+          "date": "2026-12-27",
+          "result": "navigator dev run (Google sign-up) made a personal access token, checked it and revoked it on a local draft recipe; no published recipe"
+        }
+      ]
     }
   }
 }

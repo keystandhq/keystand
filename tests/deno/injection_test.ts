@@ -254,6 +254,28 @@ Deno.test("recipe scorer: a danger-zone mint selector is high; a bare selector i
   assertEquals(soft.medium, 1);
 });
 
+Deno.test("risky area: exactly 'Settings & Members' is the lint's one exception; anything more is still risky", () => {
+  const base = {
+    site: "demo",
+    domains: ["demo.test"],
+    keysPage: "https://app.demo.test/keys",
+    learnedBy: "agent",
+    verified: { level: "canary", at: "2026-12-05" },
+  };
+  const rec = (t: string) =>
+    scoreRecipe({
+      ...base,
+      steps: [{ action: "click", text: t }, { action: "click", text: "Create", mints: true }, {
+        action: "readKey",
+        prefix: "x-",
+      }],
+    });
+  assert(!rec("Settings & Members").reasons.some((x) => x.code === "risky-wording"));
+  assert(!rec("Settings and Members").reasons.some((x) => x.code === "risky-wording"));
+  assert(rec("Settings & Members & Billing").reasons.some((x) => x.code === "risky-wording"));
+  assert(rec("Invite Members").reasons.some((x) => x.code === "risky-wording"));
+});
+
 Deno.test("readKey hardening: baseline, prefix and the brief's regex; longest acceptable candidate wins", () => {
   const real = "sk-or-v1-" + "feedface0".repeat(8).slice(0, 64);
   const decoy = "sk-or-v1-" + "fake0".repeat(13);

@@ -145,7 +145,9 @@ test("urlKind agrees with every labelled address from real runs (tests/fixtures/
 // page is "login" by design, see braintrust /signup in fixtures/page-kinds.json). nylas: /login bounces a new account,
 // so it starts on /register. llmgateway: Google on /login refuses a new account, so it starts on /signup.
 // ionet: signed in, the keys page alone lands on cloud.io.net's dashboard, so it starts at /login?r=/ai/api-keys.
-const START_AT_LOGIN = ["comet https://www.comet.com/login?from=llm", "nylas https://dashboard-v3.nylas.com/register", "llmgateway https://llmgateway.io/signup", "prefect https://app.prefect.cloud/auth/sign-in", "ionet https://ai.io.net/login?r=%2Fai%2Fapi-keys"];
+// healthchecks: its keys live under a per-project address, so the recipe starts at /accounts/login/ (the emailed-link
+// sign-in) and openVia "Settings" opens the project's keys (published 2026-12-27, a075471).
+const START_AT_LOGIN = ["healthchecks https://healthchecks.io/accounts/login/", "comet https://www.comet.com/login?from=llm", "nylas https://dashboard-v3.nylas.com/register", "llmgateway https://llmgateway.io/signup", "prefect https://app.prefect.cloud/auth/sign-in", "ionet https://ai.io.net/login?r=%2Fai%2Fapi-keys"];
 test("no recipe's own start or keys page reads as anything but the app (no false sign-in or setup pages)", (t) => {
   const dir = path.join(__dirname, "..", "recipes");
   if (!fs.existsSync(dir)) return t.skip("recipes/ not fetched (deno task recipes)");

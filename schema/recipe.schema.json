@@ -511,6 +511,11 @@
             "panel": {
               "const": true,
               "description": "rowOpen opens a panel for our key (inside the list or beside it); the after clicks and the check that the page is about our key are read inside that panel alone (engine 16, Playwright only)"
+            },
+            "slot": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z ()-]{1,38}$",
+              "description": "One-slot revoke (Playwright only, on since 1.1.5): the fixed words of the one row a one-key-per-kind site shows (Healthchecks' API key); used by the finder only after the stored key answers its check 2xx, and always asks once"
             }
           }
         },
