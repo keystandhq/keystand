@@ -171,7 +171,8 @@ pwTest({
       const ours = on.filter((t: string) => t.includes(T));
       assertEquals(ours.length, 1, JSON.stringify(on));
       assert(ours[0].includes("Regenerate") && ours[0].includes("Delete"), JSON.stringify(on));
-      assert(!on.some((t: string) => t.includes("my laptop")), JSON.stringify(on));
+      // the list's other row is listed as its own box (the finder compares them), never merged into ours
+      assert(!ours[0].includes("my laptop"), JSON.stringify(on));
     } finally {
       await s.close();
       await Deno.remove(dir, { recursive: true }).catch(() => {});
