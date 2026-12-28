@@ -150,6 +150,36 @@ pwTest({
 });
 
 pwTest({
+  name:
+    "box-cells sim (1.1.8, Tolgee): a link that carries our id only in its address is a cell of our row, not a second row",
+  ignore: !HAVE,
+  async fn() {
+    const dir = await Deno.makeTempDir({ prefix: "keystand-pw-" });
+    const s = await launchFresh(dir);
+    try {
+      // deno-lint-ignore no-explicit-any
+      const pg = s.page as any;
+      const T = "ks-sim-tolgee1";
+      await pg.setContent(
+        `<h1>Personal access tokens</h1><div class=list><div class=card><div class=info><a href="/pats/48213">${T}</a>
+<div class=cell>expires never</div></div><div class=acts><a href="/pats/48213/regenerate">Regenerate</a><button>Delete</button></div></div>
+<div class=card><div class=info><a href="/pats/39911">my laptop</a></div><div class=acts><a href="/pats/39911/regenerate">Regenerate</a>
+<button>Delete</button></div></div></div>`,
+      );
+      const strings = [T, "48213"];
+      const on = await pg.evaluate(addBoxRows, { strings, start: 0, needCtl: true, cells: true });
+      const ours = on.filter((t: string) => t.includes(T));
+      assertEquals(ours.length, 1, JSON.stringify(on));
+      assert(ours[0].includes("Regenerate") && ours[0].includes("Delete"), JSON.stringify(on));
+      assert(!on.some((t: string) => t.includes("my laptop")), JSON.stringify(on));
+    } finally {
+      await s.close();
+      await Deno.remove(dir, { recursive: true }).catch(() => {});
+    }
+  },
+});
+
+pwTest({
   name: "box-cells sim: on (the product) the box is our row and its Delete is pressed once",
   ignore: !HAVE,
   async fn() {

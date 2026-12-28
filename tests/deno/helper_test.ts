@@ -778,7 +778,7 @@ Deno.test("CHECK_HOSTS (baked into the helper) = the static hosts of first-party
   assertEquals([...CHECK_HOSTS].sort(), [...hosts].sort());
 });
 
-Deno.test("CHECK_HOSTS_AHEAD: the 2026-12-22 handoff and navmodel S5 recipes' check hosts are baked (cap, openstatus, kan, healthchecks, typebot published; fish-audio, kong-konnect ahead since 1.1.7); youcom has no check to bake", () => {
+Deno.test("CHECK_HOSTS_AHEAD: the 2026-12-22 handoff and navmodel S5 recipes' check hosts are baked (cap, openstatus, kan, healthchecks, typebot published; fish-audio, kong-konnect ahead since 1.1.7; teable, tolgee since 1.1.8); youcom has no check to bake", () => {
   assertEquals(CHECK_HOSTS_AHEAD, {
     cometapi: "api.cometapi.com",
     courier: "api.courier.com",
@@ -787,6 +787,8 @@ Deno.test("CHECK_HOSTS_AHEAD: the 2026-12-22 handoff and navmodel S5 recipes' ch
     nscale: "inference.api.nscale.com",
     "fish-audio": "api.fish.audio",
     "kong-konnect": "global.api.konghq.com",
+    teable: "app.teable.ai",
+    tolgee: "app.tolgee.io",
   });
   for (const h of Object.values(CHECK_HOSTS_AHEAD)) assert(CHECK_HOSTS.includes(h), h);
   assert(!("youcom" in CHECK_HOSTS_AHEAD));

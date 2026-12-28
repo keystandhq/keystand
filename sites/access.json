@@ -4497,6 +4497,11 @@
           "by": "live-run",
           "date": "2026-12-19",
           "result": "Muse signed up with Google, made a token, deleted it and deleted the account; Keystand has not run it"
+        },
+        {
+          "by": "docs",
+          "date": "2026-12-28",
+          "result": "navigator dev run (Google sign-up) made a personal access token, checked it and revoked it on a local draft recipe; no published recipe"
         }
       ]
     },
@@ -6205,6 +6210,26 @@
         {
           "by": "docs",
           "date": "2026-12-27",
+          "result": "navigator dev run (Google sign-up) made a personal access token, checked it and revoked it on a local draft recipe; no published recipe"
+        }
+      ]
+    },
+    "teable": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Not yet proven by a Keystand run: no published recipe yet."
+      ],
+      "checked": [
+        {
+          "by": "docs",
+          "date": "2026-12-28",
           "result": "navigator dev run (Google sign-up) made a personal access token, checked it and revoked it on a local draft recipe; no published recipe"
         }
       ]

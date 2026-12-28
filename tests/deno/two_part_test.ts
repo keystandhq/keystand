@@ -5,6 +5,7 @@
 import { assert, assertEquals } from "./_assert.ts";
 import { ROOT } from "./_helpers.ts";
 import {
+  b64WholeOk,
   base64SecretOk,
   checkUsesPart,
   hasKeyParts,
@@ -303,4 +304,15 @@ Deno.test("the helper keeps nothing of the id from a runner's report but the par
   // no id part: the report is returned as it is
   const plain = { key: "k", siteKeyIdHint: "abc", newRows: [] };
   assert(withoutPart(null, plain) === plain);
+});
+
+Deno.test("b64WholeOk (1.1.8): a one-value key with the recipe's prefix and a base64 tail; never without a prefix", () => {
+  const k = "teable_acc1a2B3c4D5e6F7g8H_Zm9v+YmFy/YmF6cXV4MTIzNDU2Nzg5MA==";
+  assert(b64WholeOk(k, "teable_"));
+  assert(!b64WholeOk(k, null), "no prefix: no change");
+  assert(!b64WholeOk(k, "sk-"), "another prefix");
+  assert(!b64WholeOk("teable_short1+=", "teable_"), "under 24 characters");
+  assert(!b64WholeOk("teable_" + "a1".repeat(600), "teable_"), "over 1024 characters");
+  assert(!b64WholeOk("teable_x1 https://a.b/c+d=1234567890", "teable_"), "spaces, a URL");
+  assert(!b64WholeOk("teable_abcdefghijklmnopqrstuvwxyz+/=", "teable_"), "no digit");
 });

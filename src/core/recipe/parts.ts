@@ -96,6 +96,14 @@ export function keyPartsShapeProblem(recipe: unknown): string | null {
 export const BASE64_SECRET_RE = /^(?=.*[A-Za-z])(?=.*\d)(?=.*[+/=])[A-Za-z0-9][A-Za-z0-9+/_.-]{22,1022}={0,2}$/;
 export const base64SecretOk = (v: unknown): v is string => typeof v === "string" && BASE64_SECRET_RE.test(v);
 
+/** B64_WHOLE (since 1.1.8; Teable: `teable_<id>_<base64 sign>`): a ONE-value key that ends in base64. Only with the
+ * recipe's own prefix: a value that starts with it, 24 to 1024 key or base64 characters, a letter and a digit, no URL.
+ * The runner reads such a value whole (src/playwright/run.ts) and the helper accepts it (src/helper/phase4.ts). */
+export function b64WholeOk(v: unknown, prefix: string | null | undefined): v is string {
+  return typeof v === "string" && !!prefix && v.startsWith(prefix) && /^[A-Za-z0-9_.+/=-]{24,1024}$/.test(v) &&
+    /[A-Za-z]/.test(v) && /\d/.test(v) && !v.includes("//");
+}
+
 /** Is this text a value an id part may have (and does it fit the recipe's `match`)? */
 export function partValueOk(v: unknown, match?: string): v is string {
   if (typeof v !== "string" || !PART_VALUE_RE.test(v)) return false;

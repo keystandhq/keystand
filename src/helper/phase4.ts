@@ -23,6 +23,7 @@ import { pyMatch, SITE_RE } from "../core/patterns.ts";
 import { type Places, resolveRecipe, userRecipeProblem } from "../core/resolve.ts";
 import { isStep } from "../core/recipe/names.ts";
 import {
+  b64WholeOk,
   base64SecretOk,
   checkUsesPart,
   hasKeyParts,
@@ -36,6 +37,7 @@ import { pickBackend, pwPairings, readBrowser } from "../cli/browser.ts";
 import { cleanLayers, layersWords } from "../core/layers.ts";
 import { readDefaultProfile } from "../core/defaultprofile.ts";
 import { pwMint, pwPing, pwProfileFor, pwRevoke, pwRows } from "./pwjob.ts";
+import { navFlag } from "../playwright/nav_flags.ts";
 import { parsePwToken } from "../core/pwtoken.ts";
 import { checkKey as recipeCheck } from "./check.ts";
 import { expiredProof } from "../core/expire.ts";
@@ -684,7 +686,11 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }, onKey: (kid: string
       if (!r.error && typeof r.key === "string") {
         const [, bad0] = validateKey(r.key, recipePrefix(recipe), keyRegex, lbl);
         // a two-part key's secret may be base64 (Mux): for such a recipe only, that shape is a key too
-        const bad = bad0 === "doesn't look like an API key" && twoPart && base64SecretOk(r.key.trim()) ? null : bad0;
+        // B64_WHOLE (since 1.1.8; Teable): with the recipe's own prefix, one unbroken value of key characters plus
+        // base64's + / = is a key too (the runner read it whole from the named element)
+        const k0 = r.key.trim();
+        const b64 = navFlag("B64_WHOLE") && b64WholeOk(k0, recipePrefix(recipe));
+        const bad = bad0 === "doesn't look like an API key" && ((twoPart && base64SecretOk(k0)) || b64) ? null : bad0;
         if (bad) {
           delete r.key;
           delete r.idPart;

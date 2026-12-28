@@ -2126,10 +2126,11 @@
       "domains": [
         "tolgee.io"
       ],
-      "reviewed": "2026-12-19",
+      "reviewed": "2026-12-28",
       "evidence": [
         "https://docs.tolgee.io/api",
-        "recipes/tolgee.json (docs-only; not yet replayed)"
+        "recipes/tolgee.json (docs-only; not yet replayed)",
+        "tolgee/tolgee-platform (linked from tolgee.io): PatAuthTest GET /v2/user with X-API-Key; PAT_PREFIX tgpat_; navmodel S5 loop 9"
       ]
     },
     "prefect": {
@@ -2630,6 +2631,16 @@
       "evidence": [
         "https://developer.konghq.com/konnect-api.md",
         "navmodel S5 loop 8 reach trace (dev branch navmodel-engine only)"
+      ]
+    },
+    "teable": {
+      "domains": [
+        "teable.ai"
+      ],
+      "reviewed": "2026-12-28",
+      "evidence": [
+        "https://help.teable.ai token docs (keys at https://app.teable.ai/setting/personal-access-token; check GET https://app.teable.ai/api/auth/user)",
+        "navmodel S5 loop 9 (dev branch navmodel-engine only)"
       ]
     }
   }

@@ -15,6 +15,11 @@
 //   DELETE_OVER_REVOKE (since 1.1.7) revoke method auto: OUR row's one control opened a menu (even one drawn as a dialog,
 //                  with no field, box or cancel); its one plain "Delete" beside items that only say "Revoke" is pressed
 //                  once. Never with a bulk ("Revoke all") or regenerate-like item in that menu.
+//   B64_WHOLE      (since 1.1.8) key read, ONE-value keys with the recipe's own prefix only: a value that starts with
+//                  that prefix and runs on through base64's + / = is read and accepted whole (Teable), never cut at
+//                  the first + / =. No prefix, no change.
+//   BOX_CELLS also (since 1.1.8): the shared string must be in both leaves' visible TEXT (Tolgee: the name link and
+//                  the Regenerate link both carry our id in their href; they are one row's cells, not two rows).
 // There is no marker file, env var or setting that turns one on or off for a user. Tests switch one off in-process
 // (navFlagsOff) to prove the old stop still holds without it.
 export type NavFlag =
@@ -25,7 +30,8 @@ export type NavFlag =
   | "BOX_UP"
   | "FIELD_NAME"
   | "BOX_CELLS"
-  | "DELETE_OVER_REVOKE";
+  | "DELETE_OVER_REVOKE"
+  | "B64_WHOLE";
 
 /** Test seam only: names put here are off in this process. Nothing in src/ writes to it. */
 export const navFlagsOff = new Set<NavFlag>();

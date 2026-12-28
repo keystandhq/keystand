@@ -642,6 +642,14 @@ export async function signInSSO(
     }
     code = null; // the one typing is over, whatever came back
     arg.code = null;
+    // the provider's popup closed itself between our looks (Fish Audio, 2026-12-28: Google's consent, then the GSI popup
+    // closed while its page was read, so every look failed and the run ended "page-error" with the account made): the
+    // site's own tab decides, as at the top of the loop. Only a popup: the site's own tab failing is still page-error.
+    if (!r && cur !== page && cur.isClosed()) {
+      steps.push("provider popup closed");
+      cur = page;
+      continue;
+    }
     if (!r) return { ok: false, reason: "page-error", steps };
     if (r.outcome === "clicked" || r.outcome === "filled") seen = "";
     else if (look(`${url} ${r.route}/${r.outcome}/${r.reason ?? ""}`)) n--;

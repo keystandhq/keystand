@@ -37,6 +37,8 @@ export const CHECK_HOSTS_AHEAD: Readonly<Record<string, string>> = {
   nscale: "inference.api.nscale.com", // keystand-recipes fix-handoff-1222 (a0af088)
   "fish-audio": "api.fish.audio", // navigator S5 loop 8 draft (not on a recipes branch yet)
   "kong-konnect": "global.api.konghq.com", // navigator S5 loop 8 draft (not on a recipes branch yet)
+  teable: "app.teable.ai", // navigator S5 loop 9 draft (not on a recipes branch yet)
+  tolgee: "app.tolgee.io", // navigator S5 loop 9 draft (not on a recipes branch yet)
 };
 
 /** The host of every first-party recipe's check.url (tests/deno/helper_test.ts fails when recipes/ drifts), plus
@@ -131,6 +133,8 @@ export const CHECK_HOSTS: readonly string[] = [
   "kan.bn", // navigator (S5) site: loop 6 Kan check host (/api/v1/users/me), from its API docs
   "api.fish.audio", // navigator (S5) site: loop 8 Fish Audio check host (/apikey/self), from its API docs
   "global.api.konghq.com", // navigator (S5) site: loop 8 Kong Konnect check host (/v3/users/me), from its API docs
+  "app.teable.ai", // navigator (S5) site: loop 9 Teable check host (/api/auth/user), from its API docs
+  "app.tolgee.io", // navigator (S5) site: loop 9 Tolgee check host (/v2/user), from its repo's PAT test
   "api.novita.ai",
   "agents.lumalabs.ai",
   "uptime.betterstack.com",

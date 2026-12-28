@@ -142,3 +142,18 @@ Deno.test("keyish: a key under 20 characters counts only by the site's own stric
   const long = "sk_made_up_0123456789abcdefABCDEF";
   assertEquals(keyish(`x ${long} y`, RX), [long]);
 });
+
+Deno.test("keyish (1.1.8, B64_WHOLE): a prefixed key that ends in base64 is read whole, only with the recipe's prefix", () => {
+  const k = "teable_acc1a2B3c4D5e6F7g8H_Zm9v+YmFy/YmF6cXV4MTIzNDU2Nzg5MA==";
+  const page = `Your new token ${k} copy it now`;
+  assertEquals(keyish(page, null, "teable_"), [k]);
+  // no prefix: the old reading (KEYISH cuts at the first + / =), never a new candidate
+  assertEquals(keyish(page, null).includes(k), false);
+  // another prefix: no whole run added
+  assertEquals(keyish(page, null, "sk-").includes(k), false);
+  // a URL that starts with the prefix is never a key
+  assertEquals(keyish("teable_x1/https://a.b/c+d=1234567890", null, "teable_").some((m) => m.includes("//")), false);
+  // a key with no base64 tail reads exactly as before
+  const plain = "teable_abcdef0123456789abcdef";
+  assertEquals(keyish(`t ${plain} t`, null, "teable_"), keyish(`t ${plain} t`, null));
+});

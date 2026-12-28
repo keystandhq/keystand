@@ -70,8 +70,10 @@ export function addBoxRows(
       // with `cells` (BOX_CELLS, on since 1.1.7; Fish Audio: our name and our mask are two cells of ONE row, so the climb
       // stopped at a box with no control): a second leaf counts only when it shows one of the SAME strings as this leaf
       // (our key drawn twice: two rows of ours, or the list); a leaf showing only another of our strings is this row's cell
+      // since 1.1.8 (Tolgee: the name link and the Regenerate link both carry our site id in their href, so the climb
+      // stopped at two boxes and the finder tied): with `cells`, the shared string must be in both leaves' visible TEXT
       const mine = (e: Element) => {
-        const t = said(e);
+        const t = sq((e as HTMLElement).innerText);
         return want.filter((w) => t.includes(w));
       };
       if (

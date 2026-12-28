@@ -10,7 +10,7 @@
 //     takes the value once with result.takeKey()
 import { findKeyRow } from "./row_finder.ts";
 import { readCheckVars } from "./checkvars.ts";
-import { type IdPartRead } from "../core/recipe/parts.ts";
+import { b64WholeOk, type IdPartRead } from "../core/recipe/parts.ts";
 import {
   idPartPage,
   idTokensOf,
@@ -66,6 +66,7 @@ import { pageIO, type ReachPage } from "./reach_page.ts";
 import { type Alt, altFor } from "./alt_target.ts";
 import { joinedTokens, pickShown, readShown, type Shown } from "./pick_key.ts";
 import { classifyScreen } from "./screen.ts";
+import { navFlag } from "./nav_flags.ts";
 import { type Snap, type SnapPage, takeSnapshot, toLines } from "./snapshot.ts";
 
 export interface PwLocator {
@@ -265,11 +266,19 @@ export const TERMS_MINTS: Record<string, { at: RegExp; words: string; button: st
 
 const ROLES = ["button", "link", "tab", "option", "menuitem", "checkbox", "textbox", "combobox", "switch", "radio"];
 const KEYISH = /[A-Za-z0-9][A-Za-z0-9_\-.]{19,}/g;
+const B64_RUN = /[A-Za-z0-9][A-Za-z0-9_.+/=-]{23,1023}/g;
 /** Key-like strings in `t`: KEYISH's 20+ characters, and, when the site's own strict key regex vouches for shorter keys
  * (`short`: patterns/<site>.json, e.g. Segmind's SG_ and 16 hex, 19 in all), whole tokens under 20 that match it in full
  * and are no plain word (shortKeyFits, the extension engine's rule since engine 11). No `short`: KEYISH alone. */
-export function keyish(t: string, short: string | null): string[] {
-  const out: string[] = [...(t.match(KEYISH) ?? [])];
+export function keyish(t: string, short: string | null, prefix: string | null = null): string[] {
+  let out: string[] = [...(t.match(KEYISH) ?? [])];
+  // B64_WHOLE (since 1.1.8; Teable: `teable_<id>_<base64 sign>`, cut by KEYISH at its first + / =, so the stored head
+  // answered 401): with the recipe's own prefix only, one unbroken run of key characters plus base64's + / = that starts
+  // with that prefix is a candidate, and the cut heads inside it stop counting
+  if (prefix && navFlag("B64_WHOLE")) {
+    const whole = (t.match(B64_RUN) ?? []).filter((m) => b64WholeOk(m, prefix) && /[+/=]/.test(m));
+    if (whole.length) out = [...out.filter((m) => !whole.some((w) => w !== m && w.includes(m))), ...whole];
+  }
   if (!short) return out;
   // whole tokens only: never a slice of a longer string
   for (const m of t.match(/[A-Za-z0-9_.~+/=-]+/g) ?? []) if (m.length < 20 && shortKeyFits(m, short)) out.push(m);
@@ -486,7 +495,7 @@ async function copied(
   }, nonce).catch(() => [] as string[]);
   const out: string[] = [];
   for (const t of texts) {
-    for (const m of keyish(t, short)) if (!masked(m) && (!prefix || m.startsWith(prefix))) out.push(m);
+    for (const m of keyish(t, short, prefix)) if (!masked(m) && (!prefix || m.startsWith(prefix))) out.push(m);
   }
   return out;
 }
@@ -508,7 +517,7 @@ async function candidates(page: PwPage, prefix: string | null, short: string | n
   });
   const set = new Set<string>();
   for (const c of chunks) {
-    for (const m of keyish(c, short)) if (!masked(m) && (!prefix || m.startsWith(prefix))) set.add(m);
+    for (const m of keyish(c, short, prefix)) if (!masked(m) && (!prefix || m.startsWith(prefix))) set.add(m);
   }
   // a key joined with colons (Astra: Word:id:secret) is one value; its pieces above are inside it and stop counting
   for (const t of joinedTokens(chunks, prefix)) set.add(t);
@@ -582,8 +591,11 @@ async function fromElement(
     /^[A-Za-z0-9_.-]{8,}:[A-Za-z0-9_.-]{16,}$/.test(whole) && (!prefix || whole.startsWith(prefix)) &&
     !before.has(whole)
   ) return [whole];
+  // B64_WHOLE (since 1.1.8; Teable shows its new token in a read-only input): the named element holding ONE unbroken
+  // value that starts with the recipe's prefix is that key whole, base64 characters included (a prefix is required)
+  if (navFlag("B64_WHOLE") && b64WholeOk(whole, prefix) && !before.has(whole)) return [whole];
   const raw = `${value} ${text}`;
-  return keyish(raw, short).filter((k) => (!prefix || k.startsWith(prefix)) && !before.has(k));
+  return keyish(raw, short, prefix).filter((k) => (!prefix || k.startsWith(prefix)) && !before.has(k));
 }
 
 /** Watch the readKey element from just before the create click: a site's reveal can be gone again within milliseconds

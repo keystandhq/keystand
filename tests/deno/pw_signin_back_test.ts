@@ -283,3 +283,44 @@ Deno.test('"Use Google": a provider sign-in button in the extension routine, the
   }
   for (const n of ["Use Google Drive", "Use", "Use Gmail"]) assertEquals(SSO_BUTTON_NAME.test(n), false, n);
 });
+
+Deno.test("sign-in: a provider popup that closes while it is read hands back to the site's tab, never 'page-error'", async () => {
+  // Fish Audio, 2026-12-28: Google's consent, then the GSI popup closed itself while the routine read it
+  let pressedOnce = false;
+  let popupClosed = false;
+  const pages: unknown[] = [];
+  const site = stand({
+    url: "https://demo.test/",
+    controls: () => (pressedOnce ? [c("Create key")] : [c("Continue with Google", true)]),
+    answers: [pressed, { route: "none", outcome: "idle" }],
+  });
+  const popup = {
+    url: () => "https://accounts.google.com/gsi/transform",
+    waitForTimeout: () => popupClosed ? Promise.reject(new Error("closed")) : Promise.resolve(),
+    isClosed: () => popupClosed,
+    close: () => Promise.resolve(),
+    context: () => ({ pages: () => pages }),
+    evaluate: () => {
+      popupClosed = true; // gone mid-read
+      return Promise.reject(new Error("Target page, context or browser has been closed"));
+    },
+  };
+  const siteEval = site.evaluate;
+  site.evaluate = (f: unknown) => {
+    const r = siteEval(f);
+    if (typeof f === "string" && f.includes("signInPageStandIn") && !pressedOnce) {
+      pressedOnce = true;
+      pages.push(popup); // the press opened the popup
+    }
+    return r;
+  };
+  pages.push(site);
+  // deno-lint-ignore no-explicit-any
+  site.context = (() => ({ pages: () => pages })) as any;
+  // deno-lint-ignore no-explicit-any
+  const r = await signInSSO(site as any, plan, fns, { profile: "a@example.com", policy });
+  assertEquals(r.reason === "page-error", false, JSON.stringify(r));
+  assertEquals(r.steps.includes("provider popup closed"), true, JSON.stringify(r));
+  assertEquals(r.ok, true, JSON.stringify(r));
+  assertEquals(r.steps.filter((x) => x === "site -> sso/clicked").length, 1); // Google is pressed once
+});
