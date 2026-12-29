@@ -35,10 +35,8 @@ export const CHECK_HOSTS_AHEAD: Readonly<Record<string, string>> = {
   goldrush: "api.covalenthq.com", // keystand-recipes fix-handoff-1222 (a0af088)
   notte: "api.notte.cc", // the 2026-12-22 handoff copy (not on a recipes branch yet)
   nscale: "inference.api.nscale.com", // keystand-recipes fix-handoff-1222 (a0af088)
-  databuddy: "api.databuddy.cc", // navigator S5 loop 10 draft (not on a recipes branch yet)
   morph: "api.morphllm.com", // navigator S5 loop 10 draft (not on a recipes branch yet)
   bazaarlink: "api.bazaarlink.ai", // navigator S5 loop 10 draft (not on a recipes branch yet)
-  mixlayer: "mixlayer.ai", // navigator S5 loop 10 draft (not on a recipes branch yet)
 };
 
 /** The host of every first-party recipe's check.url (tests/deno/helper_test.ts fails when recipes/ drifts), plus

@@ -104,7 +104,7 @@ const MOCK_GAPS = {
   currents:
     "a new account's optional Create Organization steps (menus whose items the mock draws as decoys), then the organization menu found only by its place in the sidebar (no text); the mock builds neither (the live run on 1.0.61 covers it)",
   dovetail:
-    "a new workspace's optional setup form (drawn Select… menus and their options, Save and continue) and an optional link found by where it leads (a[href$=\"/user/account\"]); the mock draws no such pages (the real run on 1.0.65 covers it)",
+    'a new workspace\'s optional setup form (drawn Select… menus and their options, Save and continue) and an optional link found by where it leads (a[href$="/user/account"]); the mock draws no such pages (the real run on 1.0.65 covers it)',
   kernel:
     "an optional identity-federation panel (Continue with an API key) and the name field inside the create dialog ([role=dialog] input#key-name) that the opener draws; the mock builds no dialog (the real run on 1.0.65 covers it)",
   laminar:
@@ -179,6 +179,8 @@ const MOCK_GAPS = {
     "the same textRe grammar as cap's mint ((create|generate)( a| new| api| ...)*( key| token)?): the mock's textFor turns it into words no button carries; the recipe was run on openstatus.dev (rehearsed 2026-12-27 on 1.1.5: minted once, check valid, revoked proof check)",
   "kong-konnect":
     "the mint is a bare 'Generate' (anchored textRe ^\\W*generate\\W*$) inside the new-token dialog; the mock's textFor sends the dialog-less match nowhere; the recipe was run on cloud.konghq.com (2026-12-28: 1.1.8 sign-up, mint, check valid; delete proven on 1.1.9, proof check)",
+  mixlayer:
+    "the opener is an anchored textRe (^\\s*Create key\\s*$) that the page draws twice when the list is empty (header and empty state), and the mint is the dialog's own submit button; the mock's textFor builds neither, so step 0 finds nothing; the recipe was run on console.mixlayer.com (2026-12-29: 1.1.10 rehearsal sign-up, mint, check valid, revoke proof request; neelkasm2 1.1.10 sign-up, mint, check valid, 1.1.11 revoke proof check)",
   "fish-audio":
     "the mint is a bare 'Create' (anchored textRe ^\\W*create\\W*$) inside a dialog of 12+ buttons; the mock's textFor sends the dialog-less match nowhere, so step 2 finds nothing; the recipe was run on fish.audio (rehearsed 2026-12-28 on 1.1.7: minted once, check valid, revoked proof check)",
   weaviate:
