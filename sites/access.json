@@ -6237,10 +6237,10 @@
     "databuddy": {
       "endToEnd": "after-setup",
       "signIn": [
-        "email"
+        "magic-link"
       ],
       "signUp": [
-        "email"
+        "magic-link"
       ],
       "blockers": [],
       "humanSteps": [
