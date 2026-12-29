@@ -105,6 +105,29 @@ Deno.test("screens: what is a person's, or must not be touched, wins over everyt
   assertEquals(classifyScreen(holding).kind, "key-shown-once");
 });
 
+Deno.test("screens ERROR_SHORT: an error line is short; a long notice that holds 'not authorized' is not an error page (Morph)", () => {
+  const all = loadScreens("tuned");
+  const base = all.find((f) => f.kind === "error")!.snap;
+  const notice =
+    "Notice to AI agents and automated tools. Example has not authorized security testing of example.com, " +
+    "api.example.com, or any of its services; automated scanning is forbidden.";
+  const morph = {
+    ...base,
+    headings: [{ in: "page" as const, text: "Name your team" }],
+    texts: [notice],
+    nodes: [
+      { n: 1, role: "textbox" as const, name: "Acme Inc", in: "page" as const },
+      { n: 2, role: "button" as const, name: "create & continue →", in: "page" as const },
+    ],
+  };
+  assert(classifyScreen(morph).kind !== "error", JSON.stringify(classifyScreen(morph)));
+  // negative control: the same page with a short error line is still an error page
+  assertEquals(
+    classifyScreen({ ...morph, headings: [], texts: ["Something went wrong. Try again later."] }).kind,
+    "error",
+  );
+});
+
 Deno.test("screens: the question model reads groups, and a terms, marketing or age box is not an answer", () => {
   const bytez = loadScreens("tuned").find((f) => f.name.startsWith("bytez: welcome"))!;
   const qs = readQuestions(bytez.snap);

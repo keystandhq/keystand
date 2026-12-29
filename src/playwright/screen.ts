@@ -377,7 +377,9 @@ export function classifyScreen(snap: Snap): Verdict {
   }
   if (password && !providers.length) return v("password-only", 0.9, "password-no-provider");
   if (ERROR.test(heads)) return v("error", 0.85, "error-heading");
-  if (snap.texts.some((t) => ERROR.test(t)) && f.nodes.length <= 6 && !providers.length) {
+  // ERROR_SHORT (since 1.1.11): an error the page shows is a short line; a long paragraph that merely contains the words
+  // (Morph's "Notice to AI agents ... has not authorized security testing of ...", drawn on every page) is not one.
+  if (snap.texts.some((t) => ERROR.test(t) && t.trim().length <= 100) && f.nodes.length <= 6 && !providers.length) {
     return v("error", 0.7, "error-text");
   }
   if (providers.length) {
