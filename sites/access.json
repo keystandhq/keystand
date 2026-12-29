@@ -6233,6 +6233,46 @@
           "result": "navigator dev run (Google sign-up) made a personal access token, checked it and revoked it on a local draft recipe; no published recipe"
         }
       ]
+    },
+    "databuddy": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "email"
+      ],
+      "signUp": [
+        "email"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Not yet proven by a Keystand run: no published recipe yet."
+      ],
+      "checked": [
+        {
+          "by": "docs",
+          "date": "2026-12-29",
+          "result": "navigator dev run on a local draft recipe; no published recipe"
+        }
+      ]
+    },
+    "morph": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Not yet proven by a Keystand run: no published recipe yet."
+      ],
+      "checked": [
+        {
+          "by": "docs",
+          "date": "2026-12-29",
+          "result": "navigator dev run on a local draft recipe; no published recipe"
+        }
+      ]
     }
   }
 }

@@ -220,6 +220,15 @@ export function typedWord(
   }
   if (ask.test(text)) { for (const e of layer.emphasised ?? []) found.push(String(e ?? "").trim()); }
   if (layer.placeholder) found.push(String(layer.placeholder).trim());
+  // TYPE_ID (since 1.1.10; Mixlayer: "Type 5PCGn0bc to confirm", the key's short id drawn in a code box, Delete key greyed
+  // until it is typed; the dialog also shows our name and the masked key): the dialog's own sentence "type <word> to/below"
+  // names ONE short id of letters AND digits (6 to 40, no other sign) that is also drawn emphasised (code, kbd, strong...).
+  // Never a quoted plain-text word (those stay letters only), never a word the sentence does not name.
+  const tid = text.match(/\b(?:type|enter)\s+([A-Za-z0-9]{6,40})\s+(?:to|below|in|here)\b/i)?.[1];
+  if (
+    tid && /[A-Za-z]/.test(tid) && /\d/.test(tid) && norm(tid) !== norm(name) &&
+    (layer.emphasised ?? []).some((e) => String(e ?? "").trim() === tid)
+  ) return tid;
   if (name && found.some((f) => norm(f) === norm(name))) return name;
   const word = found.find((f) => LETTERS.test(f) && !/^(name|key name|api key|key|token|here)$/i.test(f));
   if (word) return word;

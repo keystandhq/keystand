@@ -23,6 +23,8 @@
 //   CHAT_NOTES     (since 1.1.9) revoke: before each press, Intercom's notification frames (iframe name starting
 //                  "intercom-notification") are hidden in our tab (style only); nothing in them is pressed or read
 //                  (Kong Konnect: a new account's welcome message lay over the row menu's Delete).
+//   TYPE_ID        (since 1.1.10, src/core/revoke_auto_pick.ts typedWord, no flag) method auto's typed confirm: the
+//                  dialog's "type <id> to" names one short letters+digits id drawn emphasised: that id is typed (Mixlayer).
 // There is no marker file, env var or setting that turns one on or off for a user. Tests switch one off in-process
 // (navFlagsOff) to prove the old stop still holds without it.
 export type NavFlag =

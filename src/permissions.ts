@@ -35,9 +35,10 @@ export const CHECK_HOSTS_AHEAD: Readonly<Record<string, string>> = {
   goldrush: "api.covalenthq.com", // keystand-recipes fix-handoff-1222 (a0af088)
   notte: "api.notte.cc", // the 2026-12-22 handoff copy (not on a recipes branch yet)
   nscale: "inference.api.nscale.com", // keystand-recipes fix-handoff-1222 (a0af088)
-  "kong-konnect": "global.api.konghq.com", // navigator S5 loop 8 draft (not on a recipes branch yet)
-  teable: "app.teable.ai", // navigator S5 loop 9 draft (not on a recipes branch yet)
-  tolgee: "app.tolgee.io", // navigator S5 loop 9 draft (not on a recipes branch yet)
+  databuddy: "api.databuddy.cc", // navigator S5 loop 10 draft (not on a recipes branch yet)
+  morph: "api.morphllm.com", // navigator S5 loop 10 draft (not on a recipes branch yet)
+  bazaarlink: "api.bazaarlink.ai", // navigator S5 loop 10 draft (not on a recipes branch yet)
+  mixlayer: "mixlayer.ai", // navigator S5 loop 10 draft (not on a recipes branch yet)
 };
 
 /** The host of every first-party recipe's check.url (tests/deno/helper_test.ts fails when recipes/ drifts), plus
@@ -134,6 +135,10 @@ export const CHECK_HOSTS: readonly string[] = [
   "global.api.konghq.com", // navigator (S5) site: loop 8 Kong Konnect check host (/v3/users/me), from its API docs
   "app.teable.ai", // navigator (S5) site: loop 9 Teable check host (/api/auth/user), from its API docs
   "app.tolgee.io", // navigator (S5) site: loop 9 Tolgee check host (/v2/user), from its repo's PAT test
+  "api.databuddy.cc", // navigator (S5) site: loop 10 databuddy check host, from its API docs
+  "api.morphllm.com", // navigator (S5) site: loop 10 morph check host, from its API docs
+  "api.bazaarlink.ai", // navigator (S5) site: loop 10 bazaarlink check host, from its API docs
+  "mixlayer.ai", // navigator (S5) site: loop 10 mixlayer check host, from its API docs
   "api.novita.ai",
   "agents.lumalabs.ai",
   "uptime.betterstack.com",

@@ -464,24 +464,30 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
   10. _A missing id never means gone (since 1.1.7)._ `keystand match` marks a key `revoked-on-site` only when the list's
       rows carry site ids at all, ours is not among them, and no row shows our mask or our name; a list with no ids
       (Kong Konnect) leaves the key as it was. A row of ours found later puts a wrongly marked key back to active.
-   11. _A prefixed key that ends in base64 (since 1.1.8)._ For a recipe with its own `prefix` only, a value that starts
-       with that prefix and runs on through base64's `+ / =` (24 to 1024 characters, a letter and a digit, no URL) is
-       read whole, from the named element or the page, and the helper accepts it (Teable); the cut head inside it is no
-       longer a candidate. No prefix, no change; every other read rule (new since the create click, one candidate, never
-       a masked display) holds.
-   12. _Cells share by visible text (since 1.1.8)._ Item 8's "same string" must be in both places' visible text: a link
-       that only carries our id in its address (Tolgee's Regenerate link beside the name link) is a cell of our row,
-       not a second drawing of our key.
-   13. _A provider popup that closes while read (since 1.1.8, Playwright sign-in)._ The site's own tab decides, as when
-       the popup closed between looks; nothing is pressed again (Fish Audio).
-   14. _A site that is slow to forget a deleted key (since 1.1.8)._ A recipe's `revoke.checkLag` (whole seconds, 30 to
-       600) makes the helper ask the proof check again every 30 s for that long after the delete (Kong Konnect answers a
-       deleted token 2xx for about 6 minutes). Only the check repeats; a key that still answers 2xx at the end is still a
-       failure (`key_still_valid`), stores kept. The CLI waits up to 15 minutes for a revoke.
-   15. _A chat widget's note over the control we press (since 1.1.9, `CHAT_NOTES`)._ Before each revoke press, Intercom's
-       notification frames (an iframe whose name starts `intercom-notification`) are hidden in our own tab by style
-       (visibility hidden, pointer-events none). Nothing inside them is pressed, read or answered; the launcher and the
-       messenger are left as they are. Kong Konnect: a new account's welcome note lay over the row menu's Delete.
+  11. _A prefixed key that ends in base64 (since 1.1.8)._ For a recipe with its own `prefix` only, a value that starts
+      with that prefix and runs on through base64's `+ / =` (24 to 1024 characters, a letter and a digit, no URL) is
+      read whole, from the named element or the page, and the helper accepts it (Teable); the cut head inside it is no
+      longer a candidate. No prefix, no change; every other read rule (new since the create click, one candidate, never
+      a masked display) holds.
+  12. _Cells share by visible text (since 1.1.8)._ Item 8's "same string" must be in both places' visible text: a link
+      that only carries our id in its address (Tolgee's Regenerate link beside the name link) is a cell of our row, not
+      a second drawing of our key.
+  13. _A provider popup that closes while read (since 1.1.8, Playwright sign-in)._ The site's own tab decides, as when
+      the popup closed between looks; nothing is pressed again (Fish Audio).
+  14. _A site that is slow to forget a deleted key (since 1.1.8)._ A recipe's `revoke.checkLag` (whole seconds, 30 to
+      600) makes the helper ask the proof check again every 30 s for that long after the delete (Kong Konnect answers a
+      deleted token 2xx for about 6 minutes). Only the check repeats; a key that still answers 2xx at the end is still a
+      failure (`key_still_valid`), stores kept. The CLI waits up to 15 minutes for a revoke.
+  15. _A chat widget's note over the control we press (since 1.1.9, `CHAT_NOTES`)._ Before each revoke press, Intercom's
+      notification frames (an iframe whose name starts `intercom-notification`) are hidden in our own tab by style
+      (visibility hidden, pointer-events none). Nothing inside them is pressed, read or answered; the launcher and the
+      messenger are left as they are. Kong Konnect: a new account's welcome note lay over the row menu's Delete.
+  16. _A typed confirm that names the key's short id (since 1.1.10, `TYPE_ID`)._ Method auto's confirm dialog (the one
+      our press opened, one text field, its confirm greyed until typed) whose own sentence says "type <word> to/below"
+      about ONE short id of letters and digits (6 to 40, no other sign) that the dialog also draws emphasised (code,
+      kbd, strong): that id is typed. Never a quoted plain-text word (those stay letters only), never a word the
+      sentence does not name, never with two such words. Mixlayer: "Type 5PCGn0bc to confirm" beside our name and the
+      mask.
 - **The proof's reason code.** A revoke the helper proved (the immediate check answered 401 after our one press:
   `proof: "check"`; or the request or the reloaded list) carries no stop code from the runner, also when a store copy
   was left behind (`partial`): the runner's "proof-unclear" before the helper's check is not the result.

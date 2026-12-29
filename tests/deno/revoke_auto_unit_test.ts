@@ -185,6 +185,31 @@ Deno.test("auto typed confirm: the recipe's word; our name when the dialog shows
   assertEquals(typedWord({ text: "Type to confirm", placeholder: "DELETE" }, NAME), "DELETE");
 });
 
+Deno.test("auto typed confirm, TYPE_ID: the dialog says type <id>, one short id of letters and digits drawn emphasised (Mixlayer)", () => {
+  const t =
+    `Delete API key This permanently deletes the key. ${NAME} sk_mxl_5PCGn0bc_•••• Type 5PCGn0bc to confirm Cancel Delete key`;
+  // the dialog also shows our name and the mask emphasised: the sentence names the id, so the id is typed
+  assertEquals(
+    typedWord({ text: t, emphasised: [NAME, "sk_mxl_5PCGn0bc_••••", "5PCGn0bc"], placeholder: "Enter key ID" }, NAME),
+    "5PCGn0bc",
+  );
+  // negative controls: the id not emphasised -> our name, as before
+  assertEquals(typedWord({ text: t, emphasised: [NAME] }, NAME), NAME);
+  // quoted plain text is never typed when it is not letters only
+  assertEquals(typedWord({ text: 'Type "x1y2z3w4" to delete this key' }, NAME), NAME);
+  // digits only, or a word with other signs: not an id
+  assertEquals(typedWord({ text: "Type 12345678 to confirm", emphasised: ["12345678"] }, NAME), NAME);
+  assertEquals(typedWord({ text: "Type a1-b2-c3 to confirm", emphasised: ["a1-b2-c3"] }, NAME), NAME);
+  // an emphasised id the sentence does not name: not typed
+  assertEquals(
+    typedWord(
+      { text: "Key 5PCGn0bc will be deleted. Type the key name to confirm", emphasised: ["5PCGn0bc", NAME] },
+      NAME,
+    ),
+    NAME,
+  );
+});
+
 Deno.test('auto box: one "I understand" box is ticked; a box about other keys is not', () => {
   assert(isUnderstandBox("I understand this cannot be undone"));
   assert(isUnderstandBox("I understand that apps using this key will stop working"));

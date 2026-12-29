@@ -2642,6 +2642,30 @@
         "https://help.teable.ai token docs (keys at https://app.teable.ai/setting/personal-access-token; check GET https://app.teable.ai/api/auth/user)",
         "navmodel S5 loop 9 (dev branch navmodel-engine only)"
       ]
+    },
+    "databuddy": {
+      "domains": [
+        "databuddy.cc",
+        "app.databuddy.cc",
+        "api.databuddy.cc"
+      ],
+      "reviewed": "2026-12-29",
+      "evidence": [
+        "https://www.databuddy.cc/docs/api-keys (keys start with dbdy_)",
+        "https://www.databuddy.cc/docs/api/query (GET /v1/query/websites, x-api-key)",
+        "navmodel S5 loop 10"
+      ]
+    },
+    "morph": {
+      "domains": [
+        "morphllm.com"
+      ],
+      "reviewed": "2026-12-29",
+      "evidence": [
+        "https://docs.morphllm.com/auth (Bearer on https://api.morphllm.com/v1; keys at https://www.morphllm.com/dashboard/api-keys)",
+        "https://docs.morphllm.com/quickstart.md (MORPH_API_KEY, OpenAI-compatible /v1)",
+        "navmodel S5 loop 10"
+      ]
     }
   }
 }
