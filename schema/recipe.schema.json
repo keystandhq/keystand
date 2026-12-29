@@ -545,6 +545,12 @@
               "maxLength": 100,
               "description": "CSS selector for an icon-only control, evaluated inside the matched row only; must match exactly one element (engine 4)"
             },
+            "checkLag": {
+              "type": "integer",
+              "minimum": 30,
+              "maximum": 600,
+              "description": "Seconds the site takes to stop accepting a deleted key (since 1.1.8; Kong Konnect); the same field as in the named-control form, for method auto and the named-row form"
+            },
             "rowText": {
               "type": "string",
               "maxLength": 120,
@@ -761,6 +767,12 @@
           "properties": {
             "method": {
               "const": "auto"
+            },
+            "checkLag": {
+              "type": "integer",
+              "minimum": 30,
+              "maximum": 600,
+              "description": "Seconds the site takes to stop accepting a deleted key (since 1.1.8; Kong Konnect, a method auto recipe)"
             },
             "rowText": {
               "type": "string",
