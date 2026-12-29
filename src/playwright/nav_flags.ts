@@ -25,6 +25,8 @@
 //                  (Kong Konnect: a new account's welcome message lay over the row menu's Delete).
 //   TYPE_ID        (since 1.1.10, src/core/revoke_auto_pick.ts typedWord, no flag) method auto's typed confirm: the
 //                  dialog's "type <id> to" names one short letters+digits id drawn emphasised: that id is typed (Mixlayer).
+//   ERROR_SHORT    (since 1.1.11, src/playwright/screen.ts, no flag) the error-text rule needs a line of at most 100
+//                  characters (Morph's long "Notice to AI agents" paragraph held "not authorized").
 // There is no marker file, env var or setting that turns one on or off for a user. Tests switch one off in-process
 // (navFlagsOff) to prove the old stop still holds without it.
 export type NavFlag =

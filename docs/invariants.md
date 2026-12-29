@@ -487,7 +487,12 @@ does them; the Playwright runner keeps the same recipe rules itself ([browser-ba
       about ONE short id of letters and digits (6 to 40, no other sign) that the dialog also draws emphasised (code,
       kbd, strong): that id is typed. Never a quoted plain-text word (those stay letters only), never a word the
       sentence does not name, never with two such words. Mixlayer: "Type 5PCGn0bc to confirm" beside our name and the
-      mask.
+      mask. Since 1.1.11 the id may be letters only (another Mixlayer account drew "DpybBhyy"); it still needs one
+      letter, and the words delete, confirm, remove and revoke are left to the quoted-word rule.
+  17. _An error page is a short error line (since 1.1.11, `ERROR_SHORT`)._ The screen classifier's error-text rule reads
+      a page as an error only by a line of at most 100 characters; a long paragraph that merely holds the words (Morph's
+      "Notice to AI agents ... has not authorized security testing of ...", drawn on every page) is not an error. The
+      heading rule is unchanged.
 - **The proof's reason code.** A revoke the helper proved (the immediate check answered 401 after our one press:
   `proof: "check"`; or the request or the reloaded list) carries no stop code from the runner, also when a store copy
   was left behind (`partial`): the runner's "proof-unclear" before the helper's check is not the result.
