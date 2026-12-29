@@ -1415,7 +1415,7 @@ var KR6 = (() => {
     }
     if (layer.placeholder) found.push(String(layer.placeholder).trim());
     const tid = text.match(/\b(?:type|enter)\s+([A-Za-z0-9]{6,40})\s+(?:to|below|in|here)\b/i)?.[1];
-    if (tid && /[A-Za-z]/.test(tid) && /\d/.test(tid) && norm(tid) !== norm(name) && (layer.emphasised ?? []).some((e) => String(e ?? "").trim() === tid)) return tid;
+    if (tid && /[A-Za-z]/.test(tid) && !/^(delete|confirm|remove|revoke)$/i.test(tid) && norm(tid) !== norm(name) && (layer.emphasised ?? []).some((e) => String(e ?? "").trim() === tid)) return tid;
     if (name && found.some((f) => norm(f) === norm(name))) return name;
     const word = found.find((f) => LETTERS.test(f) && !/^(name|key name|api key|key|token|here)$/i.test(f));
     if (word) return word;

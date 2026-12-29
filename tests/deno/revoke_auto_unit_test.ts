@@ -197,6 +197,10 @@ Deno.test("auto typed confirm, TYPE_ID: the dialog says type <id>, one short id 
   assertEquals(typedWord({ text: t, emphasised: [NAME] }, NAME), NAME);
   // quoted plain text is never typed when it is not letters only
   assertEquals(typedWord({ text: 'Type "x1y2z3w4" to delete this key' }, NAME), NAME);
+  // 1.1.11: a letters-only id (Mixlayer drew "DpybBhyy" on another account) is typed the same way
+  const t2 = `Delete API key ${NAME} sk_mxl_DpybBhyy_•••• Type DpybBhyy to confirm Cancel Delete key`;
+  assertEquals(typedWord({ text: t2, emphasised: [NAME, "sk_mxl_DpybBhyy_••••", "DpybBhyy"] }, NAME), "DpybBhyy");
+  assertEquals(typedWord({ text: t2, emphasised: [NAME] }, NAME), NAME);
   // digits only, or a word with other signs: not an id
   assertEquals(typedWord({ text: "Type 12345678 to confirm", emphasised: ["12345678"] }, NAME), NAME);
   assertEquals(typedWord({ text: "Type a1-b2-c3 to confirm", emphasised: ["a1-b2-c3"] }, NAME), NAME);
